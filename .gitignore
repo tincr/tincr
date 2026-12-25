@@ -34,3 +34,6 @@ android/local.properties
 /ios/TincrKit/.build
 /ios/Tincr.xcodeproj
 /ios/Tincr.xcframework
+# Written by XcodeGen
+/ios/*/Info.plist
+/ios/*/*.entitlements

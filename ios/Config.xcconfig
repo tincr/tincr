@@ -1,0 +1,7 @@
+// The only place for what belongs to an Apple developer account. To build with
+// your own, put different values into Local.xcconfig, which git ignores.
+DEVELOPMENT_TEAM =
+BUNDLE_ID = io.github.tincr
+APP_GROUP = group.$(BUNDLE_ID)
+
+#include? "Local.xcconfig"
