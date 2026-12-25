@@ -102,6 +102,7 @@
           tincd-test = tincd.tests;
           clippy = tincd.clippy;
           tincr-kit = pkgs.callPackage ./nix/tincr-kit.nix { };
+          ios-scripts = pkgs.callPackage ./nix/ios-scripts.nix { };
         }
         // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
           inherit (self.packages.${system})
