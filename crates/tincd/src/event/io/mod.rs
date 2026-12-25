@@ -29,7 +29,7 @@ use epoll::{
 };
 
 #[cfg(any(
-    target_os = "macos",
+    target_vendor = "apple",
     target_os = "freebsd",
     target_os = "netbsd",
     target_os = "openbsd",
@@ -37,7 +37,7 @@ use epoll::{
 ))]
 mod kqueue;
 #[cfg(any(
-    target_os = "macos",
+    target_vendor = "apple",
     target_os = "freebsd",
     target_os = "netbsd",
     target_os = "openbsd",

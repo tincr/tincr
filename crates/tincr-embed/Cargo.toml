@@ -1,0 +1,25 @@
+[package]
+name = "tincr-embed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "tincd and `tinc join` as a library, for apps that cannot start programs"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+tinc-conf = { path = "../tinc-conf" }
+tinc-tools = { path = "../tinc-tools" }
+tincd = { path = "../tincd" }
+env_logger = { version = "0.11", default-features = false }
+log = "0.4"
+nix = { version = "0.31", default-features = false, features = ["signal"] }
+
+[dev-dependencies]
+nix = { version = "0.31", default-features = false, features = ["fs", "socket"] }
+tempfile = "3"
+
+[lints]
+workspace = true

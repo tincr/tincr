@@ -58,7 +58,7 @@ use super::settings::{
     DaemonSettings, ForwardingMode, RoutingMode, load_settings, parse_bind_addr,
     parse_connect_to_from_config, parse_subnets_from_config,
 };
-use super::{Daemon, IoWhat, ListenerSlot, SetupError, SignalWhat, TimerWhat, net};
+use super::{Daemon, Host, IoWhat, ListenerSlot, SetupError, SignalWhat, TimerWhat, net};
 use crate::bgresolve::DnsWorker;
 use crate::control::BindError;
 use crate::daemon::Bound;
@@ -220,9 +220,15 @@ pub(super) fn device_node(config: &tinc_conf::Config) -> Option<PathBuf> {
 )]
 fn open_device(
     config: &tinc_conf::Config,
+    tunnel: Option<OwnedFd>,
     shards: usize,
     shards_explicit: bool,
 ) -> Result<(Box<dyn Device>, ShardTuns), SetupError> {
+    if let Some(fd) = tunnel {
+        let tun = tinc_device::FdTun::open(tinc_device::FdSource::Inherited(fd))
+            .map_err(|e| SetupError::io("open tunnel", e))?;
+        return Ok((Box::new(tun), Vec::new()));
+    }
     let device_type = config
         .lookup("DeviceType")
         .next()
@@ -601,10 +607,8 @@ fn register_timers(
 
 /// Register the signal handlers and the self-pipe read end on `ev`.
 /// TERM/QUIT/INT all map to Exit. HUP → Reload, ALRM → Retry.
-fn register_signals(
-    signals: &mut SelfPipe<SignalWhat>,
-    ev: &mut EventLoop<IoWhat>,
-) -> Result<(), io::Error> {
+fn register_signals(ev: &mut EventLoop<IoWhat>) -> Result<SelfPipe<SignalWhat>, io::Error> {
+    let mut signals = SelfPipe::new()?;
     signals.add(
         Signal::SIGTERM as i32,
         SignalWhat::Exit(Signal::SIGTERM as i32),
@@ -633,7 +637,7 @@ fn register_signals(
 
     // Register the self-pipe read end.
     ev.add(signals.read_fd(), Io::Read, IoWhat::Signal)?;
-    Ok(())
+    Ok(signals)
 }
 
 /// `None` before the first `tinc invite`.
@@ -728,11 +732,14 @@ fn open_all_listeners(
 /// Bind the control socket (the already-running check) before writing the
 /// pidfile, so a second tincd fails before clobbering the live cookie.
 fn init_control(
-    socket: &Path,
-    pidfile: &Path,
+    files: Option<(&Path, &Path)>,
     address: &str,
     ev: &mut EventLoop<IoWhat>,
-) -> Result<(ControlSocket, String), SetupError> {
+) -> Result<(Option<ControlSocket>, String), SetupError> {
+    let cookie = generate_cookie();
+    let Some((pidfile, socket)) = files else {
+        return Ok((None, cookie));
+    };
     let control = ControlSocket::bind(socket).map_err(|e| match e {
         BindError::AlreadyRunning => SetupError::Config(format!(
             "Control socket {} already in use",
@@ -742,12 +749,11 @@ fn init_control(
             SetupError::io(format!("bind control socket {}", socket.display()), err)
         }
     })?;
-    let cookie = generate_cookie();
     write_pidfile(pidfile, &cookie, address)
         .map_err(|e| SetupError::io(format!("write pidfile {}", pidfile.display()), e))?;
     ev.add(control.as_fd(), Io::Read, IoWhat::UnixListener)
         .map_err(|e| SetupError::io("register control socket with event loop", e))?;
-    Ok((control, cookie))
+    Ok((Some(control), cookie))
 }
 
 fn register_boot_timer(ev: &mut EventLoop<IoWhat>) -> Option<BootTimer> {
@@ -787,21 +793,24 @@ impl DataPlane {
 }
 
 impl Daemon {
-    /// Bring the daemon up from `confbase` (`-c`) and the runtime paths.
+    /// Bring the daemon up from `confbase` (`-c`).
     ///
     /// # Errors
     /// tinc.conf/`Name` missing, or device, pidfile or control socket failed.
     ///
     /// # Panics
-    /// If a `SelfPipe` already exists; setup runs once per process.
+    /// If a `SelfPipe` already exists: one [`Host::Process`] per process.
     pub fn setup(
         netname: Option<&str>,
         confbase: &Path,
-        pidfile: &Path,
-        socket: &Path,
+        host: Host<'_>,
         cmdline_conf: &tinc_conf::Config,
         socket_activation: Option<usize>,
     ) -> Result<Bound, SetupError> {
+        let (files, host_conn, tunnel) = match host {
+            Host::Process { pidfile, socket } => (Some((pidfile, socket)), None, None),
+            Host::Thread { control, tunnel } => (None, Some(control), Some(tunnel)),
+        };
         let (config, name, hosts) = read_daemon_config(confbase, cmdline_conf)?;
         log::info!(target: "tincd", "tincd starting, name={name}");
         let mykey = load_private_key(&config, confbase)?;
@@ -814,7 +823,8 @@ impl Daemon {
 
         // device
         let clone_node = device_node(&config);
-        let (device, shard_tuns) = open_device(&config, n_shards, settings.shards.is_some())?;
+        let (device, shard_tuns) =
+            open_device(&config, tunnel, n_shards, settings.shards.is_some())?;
         // open_device may have fallen back to a single queue.
         #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
         let n_shards = if shard_tuns.is_empty() {
@@ -852,12 +862,8 @@ impl Daemon {
         // create); the others can't (BTreeMap, pipe).
         let mut ev = EventLoop::new().map_err(|e| SetupError::io("create event loop", e))?;
         let mut timers = Timers::new();
-        let mut signals =
-            SelfPipe::new().map_err(|e| SetupError::io("create signal self-pipe", e))?;
-
-        // signals
-        register_signals(&mut signals, &mut ev)
-            .map_err(|e| SetupError::io("register signal handlers", e))?;
+        let signals = files.map(|_| register_signals(&mut ev)).transpose();
+        let signals = signals.map_err(|e| SetupError::io("register signal handlers", e))?;
 
         // device fd
         // Dummy returns None; Tun/Fd/Raw/Bsd return Some(BorrowedFd).
@@ -906,7 +912,7 @@ impl Daemon {
             ShardRuntime::default()
         };
 
-        let (control, cookie) = init_control(socket, pidfile, &address, &mut ev)?;
+        let (control, cookie) = init_control(files, &address, &mut ev)?;
 
         // graph: add myself
         // `Graph::add_node` defaults `reachable = true`.
@@ -956,6 +962,7 @@ impl Daemon {
             conns: SlotMap::with_key(),
             device: DeviceIo::new(device, settings.on_demand),
             control,
+            host_conn: None,
             listeners: listener_slots,
             // Seed with now: a zero seed would tarpit the first burst
             // window from epoch.
@@ -963,7 +970,7 @@ impl Daemon {
             pending_meta: 0,
             pending_meta_warned_at: None,
             cookie,
-            pidfile: pidfile.to_path_buf(),
+            pidfile: files.map(|(pidfile, _)| pidfile.to_path_buf()),
             name,
             mykey,
             confbase: confbase.to_path_buf(),
@@ -1052,6 +1059,8 @@ impl Daemon {
             ondemand,
             doorbells: Doorbells::default(),
         };
+
+        host_conn.map(|s| daemon.add_host_conn(s)).transpose()?;
 
         // proxy host pre-resolve. Non-blocking; literal IPs
         // short-circuit so `Proxy = socks5 127.0.0.1 9050` works on
@@ -1259,7 +1268,7 @@ mod tests {
         let srv = serve_fd_once(listener);
 
         let cfg = cfg_from(&["DeviceType = fd", &format!("Device = {}", path.display())]);
-        let (dev, shard_tuns) = open_device(&cfg, 1, false).unwrap();
+        let (dev, shard_tuns) = open_device(&cfg, None, 1, false).unwrap();
         assert_eq!(dev.mode(), tinc_device::Mode::Tun);
         assert!(shard_tuns.is_empty());
         srv.join().unwrap();
@@ -1275,7 +1284,7 @@ mod tests {
         let srv = serve_fd_once(listener);
 
         let cfg = cfg_from(&["DeviceType = fd", &format!("Device = @{name}")]);
-        let (dev, _) = open_device(&cfg, 1, false).unwrap();
+        let (dev, _) = open_device(&cfg, None, 1, false).unwrap();
         assert_eq!(dev.mode(), tinc_device::Mode::Tun);
         srv.join().unwrap();
     }
@@ -1285,7 +1294,7 @@ mod tests {
     #[cfg(unix)]
     fn device_fd_missing_socket_fails() {
         let cfg = cfg_from(&["DeviceType = fd", "Device = /nonexistent/tun.sock"]);
-        assert!(open_device(&cfg, 1, false).is_err());
+        assert!(open_device(&cfg, None, 1, false).is_err());
     }
 
     /// `build_listeners` no-config default = `open_listeners`.

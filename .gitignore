@@ -29,3 +29,11 @@ android/**/build/
 android/app/src/main/jniLibs/
 android/.gradle/
 android/local.properties
+
+# iOS app
+/ios/TincrKit/.build
+/ios/Tincr.xcodeproj
+/ios/Tincr.xcframework
+# Written by XcodeGen
+/ios/*/Info.plist
+/ios/*/*.entitlements

@@ -32,11 +32,10 @@ use procsetup::{
 };
 use std::fs::OpenOptions;
 use std::os::unix::fs::OpenOptionsExt;
-use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::process::ExitCode;
-use std::{env, panic, process};
-use tincd::{Daemon, RunOutcome, sandbox, sd_notify};
+use std::{env, process};
+use tincd::{Daemon, Host, RunOutcome, sandbox, sd_notify};
 
 /// Precedence: `RUST_LOG` > `-d` > default Info. `LogLevel` from
 /// `-o`/tinc.conf is already folded into `args.debug_level` by
@@ -182,8 +181,10 @@ fn main() -> ExitCode {
     let mut bound = match Daemon::setup(
         args.netname.as_deref(),
         &args.confbase,
-        &args.pidfile,
-        &args.socket,
+        Host::Process {
+            pidfile: &args.pidfile,
+            socket: &args.socket,
+        },
         &args.cmdline_conf,
         socket_activation,
     ) {
@@ -247,16 +248,7 @@ fn main() -> ExitCode {
     // expects, poisoned mutexes) still routes through STOPPING=1.
     // Daemon::Drop (tinc-down, pidfile/socket unlink) already ran
     // during the unwind; this just adds the systemd notify + log.
-    let outcome =
-        panic::catch_unwind(AssertUnwindSafe(|| daemon.run())).unwrap_or_else(|payload| {
-            let msg = payload
-                .downcast_ref::<&'static str>()
-                .copied()
-                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("<non-string panic payload>");
-            log::error!(target: "tincd", "Panic in event loop: {msg}");
-            RunOutcome::PollError
-        });
+    let outcome = tincd::catch_panic(|| daemon.run()).unwrap_or(RunOutcome::PollError);
 
     // STOPPING=1 extends systemd's stop timeout for tinc-down +
     // Daemon::Drop cleanup.

@@ -10,6 +10,8 @@ use tinc_proto::Subnet;
 
 use crate::inthash::IntHashMap;
 use std::net::SocketAddr;
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -203,6 +205,26 @@ pub enum SignalWhat {
     Retry,
 }
 
+/// What a daemon runs in, and how it is controlled there.
+pub enum Host<'a> {
+    /// A process of its own. It handles signals, and `tinc` finds it
+    /// through these files.
+    Process {
+        /// `--pidfile`.
+        pidfile: &'a Path,
+        /// `--socket`.
+        socket: &'a Path,
+    },
+    /// A thread of another program, which may run it again later.
+    Thread {
+        /// Takes control requests, without a greeting. The daemon ends
+        /// when it is closed.
+        control: UnixStream,
+        /// Used instead of the configured device: raw IP packets, one per read.
+        tunnel: OwnedFd,
+    },
+}
+
 /// What `run()` returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunOutcome {
@@ -249,8 +271,11 @@ pub struct Daemon {
     /// The TUN/TAP chosen by `DeviceType`.
     pub(crate) device: DeviceIo,
 
-    /// The control listener.
-    pub(crate) control: ControlSocket,
+    /// The control listener. `None` on a thread.
+    pub(crate) control: Option<ControlSocket>,
+
+    /// [`Host::Thread`]'s control connection.
+    pub(crate) host_conn: Option<ConnId>,
 
     /// TCP+UDP pairs. `IoWhat::Tcp(i)` indexes here. `Vec` not
     /// array because `Listener` doesn't impl `Default` (sockets
@@ -271,8 +296,8 @@ pub struct Daemon {
     /// 64 hex chars. Compared in `handle_id`.
     pub(crate) cookie: String,
 
-    /// Kept so `Drop` can unlink.
-    pub(crate) pidfile: PathBuf,
+    /// Kept so `Drop` can unlink. `None` on a thread.
+    pub(crate) pidfile: Option<PathBuf>,
 
     /// Our node name from `tinc.conf:Name`. Appears in the
     /// `send_id` greeting and in dump output.
@@ -512,7 +537,8 @@ pub struct Daemon {
     /// Timer wheel. Generic over `TimerWhat`.
     pub(crate) timers: Timers<TimerWhat>,
     /// Self-pipe + handler table. Generic over `SignalWhat`.
-    pub(crate) signals: SelfPipe<SignalWhat>,
+    /// `None` on a thread: signals belong to the program around us.
+    pub(crate) signals: Option<SelfPipe<SignalWhat>>,
     /// Kept so the match arm can re-arm.
     pub(crate) pingtimer: TimerHandle,
     /// Re-arms +10s.
@@ -846,7 +872,9 @@ impl Daemon {
                     IoWhat::Signal => {
                         // drain reads all pending bytes (signals
                         // coalesce in the pipe).
-                        self.signals.drain(&mut fired_signals);
+                        if let Some(signals) = &self.signals {
+                            signals.drain(&mut fired_signals);
+                        }
                         for &s in &fired_signals {
                             self.on_signal(s);
                         }
@@ -968,7 +996,9 @@ impl Drop for Daemon {
         if self.device_enabled {
             self.run_script("tinc-down");
         }
-        let _ = fs::remove_file(&self.pidfile);
+        if let Some(pidfile) = &self.pidfile {
+            let _ = fs::remove_file(pidfile);
+        }
         // Signal handlers stay installed (SelfPipe::drop doesn't del
         // them - see tinc-event/sig.rs Drop doc). Process is exiting;
         // doesn't matter.

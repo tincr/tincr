@@ -348,6 +348,7 @@ impl Portable {
     }
 
     /// Borrow the dup'd socket for the batching syscalls of `Fast`.
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))]
     pub(crate) const fn sock(&self) -> &Socket {
         &self.sock
     }

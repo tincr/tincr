@@ -1,0 +1,4 @@
+module CTincr {
+  header "tincr.h"
+  export *
+}

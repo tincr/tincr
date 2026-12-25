@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
 
 use super::ondemand::OnDemand;
-use super::{ConnId, Daemon};
+use super::{ConnId, Daemon, SetupError};
 
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 
 use crate::conn::{Connection, Doorbell, FeedResult, SptpsEvent};
 use crate::dispatch::{
@@ -47,7 +48,10 @@ const MAX_CONTROL_CONNS: usize = 64;
 
 impl Daemon {
     pub(super) fn on_unix_accept(&mut self) {
-        let stream = match self.control.accept() {
+        let Some(control) = &self.control else {
+            return;
+        };
+        let stream = match control.accept() {
             Ok(s) => s,
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => return,
             Err(e) => {
@@ -72,6 +76,18 @@ impl Daemon {
                         "Connection from {} (control)",
                         self.conn(id).hostname);
         }
+    }
+
+    /// The connection to the program whose thread we are.
+    pub(super) fn add_host_conn(&mut self, stream: UnixStream) -> Result<(), SetupError> {
+        let mut conn = Connection::new_control(stream.into(), self.timers.now());
+        conn.control = true;
+        conn.allow_request = Some(Request::Control);
+        self.host_conn = self.register_conn(conn, Io::Read);
+        if self.host_conn.is_none() {
+            return Err(SetupError::Config("no control connection".into()));
+        }
+        Ok(())
     }
 
     /// Fairness cap, not ET requirement. LT epoll re-fires next
