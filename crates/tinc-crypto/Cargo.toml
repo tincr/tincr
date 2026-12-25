@@ -19,7 +19,7 @@ kem.workspace = true
 rand_core.workspace = true
 getrandom.workspace = true
 
-[target.'cfg(target_os = "android")'.dependencies]
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 openssl-sys = { workspace = true, features = ["vendored"] }
 
 [dev-dependencies]

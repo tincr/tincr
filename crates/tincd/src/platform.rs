@@ -13,14 +13,14 @@ use std::io;
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
 use std::num::NonZeroU32;
 use std::os::fd::AsFd;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))]
 use std::os::fd::AsRawFd;
 
 use nix::sys::socket::SockFlag;
 use socket2::Socket;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use std::ffi::OsString;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))]
 use std::mem;
 
 /// `SOCK_CLOEXEC` on Linux, empty on macOS (caller should
@@ -83,7 +83,7 @@ pub(crate) fn msg_nosignal() -> nix::sys::socket::MsgFlags {
 ///
 /// # Errors
 /// `last_os_error()` from `setsockopt(2)`.
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))]
 fn set_int_sockopt(
     fd: impl AsFd,
     level: libc::c_int,
@@ -119,7 +119,12 @@ fn set_int_sockopt(
 pub(crate) fn set_udp_tos(fd: impl AsFd, is_ipv6: bool, prio: u8) {
     let s = socket2::SockRef::from(&fd);
     let (label, res) = if is_ipv6 {
-        ("IPV6_TCLASS", s.set_tclass_v6(u32::from(prio)))
+        // socket2 lacks it on iOS.
+        #[cfg(target_os = "ios")]
+        let res = set_int_sockopt(&fd, libc::IPPROTO_IPV6, libc::IPV6_TCLASS, prio.into());
+        #[cfg(not(target_os = "ios"))]
+        let res = s.set_tclass_v6(u32::from(prio));
+        ("IPV6_TCLASS", res)
     } else {
         ("IP_TOS", s.set_tos_v4(u32::from(prio)))
     };
@@ -252,10 +257,10 @@ pub fn daemonize() -> Result<(), String> {
 /// `last_os_error()` from `initgroups(3)`.
 pub fn initgroups(user: &CStr, gid: nix::unistd::Gid) -> io::Result<()> {
     // initgroups' gid param is gid_t on Linux but c_int on macOS.
-    #[cfg(target_os = "macos")]
+    #[cfg(target_vendor = "apple")]
     let gid = libc::c_int::try_from(gid.as_raw())
         .map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(target_vendor = "apple"))]
     let gid = gid.as_raw();
     #[expect(unsafe_code)]
     let rc = unsafe { libc::initgroups(user.as_ptr(), gid) };
