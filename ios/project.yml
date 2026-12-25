@@ -1,4 +1,4 @@
-# Input of XcodeGen, see build.sh.
+# Input of XcodeGen, see project.sh.
 name: Tincr
 options:
   deploymentTarget:
