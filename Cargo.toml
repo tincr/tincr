@@ -9,6 +9,7 @@ members = [
     "crates/tinc-device",
     "crates/tincd",
     "crates/tinc-tools",
+    "crates/tincr-embed",
     "fuzz",
 ]
 # fuzz needs cargo-fuzz (`nix develop .#fuzz`); keep it out of plain
@@ -22,6 +23,7 @@ default-members = [
     "crates/tinc-device",
     "crates/tincd",
     "crates/tinc-tools",
+    "crates/tincr-embed",
 ]
 
 [workspace.package]
