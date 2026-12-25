@@ -374,6 +374,10 @@ impl Daemon {
             self.pending_meta = self.pending_meta.saturating_sub(1);
         }
         let was_log = conn.log_level.is_some();
+        if self.host_conn == Some(id) {
+            // Nothing else could stop us.
+            self.running = false;
+        }
         let conn_name = conn.name.clone();
         let conn_outgoing = conn.outgoing;
         // Pre-ACK conns have no node_ids entry (only on_ack inserts).

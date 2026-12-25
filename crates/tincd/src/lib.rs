@@ -21,6 +21,8 @@
     clippy::panic
 )]
 
+use std::panic::{self, AssertUnwindSafe};
+
 mod addr;
 mod addrcache;
 mod autoconnect;
@@ -84,7 +86,21 @@ pub(crate) use platform::{
 };
 pub use platform::{daemonize, initgroups};
 
-pub use daemon::{Bound, Daemon, DaemonSettings, RunOutcome};
+pub use daemon::{Bound, Daemon, DaemonSettings, Host, RunOutcome};
+
+/// Runs `f` and logs a panic instead of passing it on. `None`: it panicked.
+pub fn catch_panic<T>(f: impl FnOnce() -> T) -> Option<T> {
+    panic::catch_unwind(AssertUnwindSafe(f))
+        .inspect_err(|payload| {
+            let msg = payload
+                .downcast_ref::<&'static str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("<non-string panic payload>");
+            log::error!(target: "tincd", "Panic: {msg}");
+        })
+        .ok()
+}
 
 #[cfg(test)]
 pub(crate) mod testutil;
