@@ -17,6 +17,4 @@ done
 rm -rf Tincr.xcframework
 xcodebuild -create-xcframework "${libraries[@]}" -output Tincr.xcframework
 
-TINCR_VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' ../Cargo.toml)
-export TINCR_VERSION
-xcodegen generate
+./project.sh

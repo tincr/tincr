@@ -3,5 +3,8 @@
 DEVELOPMENT_TEAM =
 BUNDLE_ID = io.github.tincr
 APP_GROUP = group.$(BUNDLE_ID)
+// Set by testflight.sh. Empty: Xcode finds them itself.
+APP_PROFILE =
+TUNNEL_PROFILE =
 
 #include? "Local.xcconfig"
