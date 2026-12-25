@@ -25,6 +25,7 @@ targets:
     sources: [App, Shared]
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID)
+      PROVISIONING_PROFILE_SPECIFIER: $(APP_PROFILE)
     info:
       path: App/Info.plist
       properties:
@@ -32,7 +33,14 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         AppGroup: $(APP_GROUP)
+        LSRequiresIPhoneOS: true
         UILaunchScreen: {}
+        # App Store Connect wants all four for the iPad.
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         NSLocalNetworkUsageDescription: To join a network whose inviter is on the same Wi-Fi.
         CFBundleURLTypes:
           - CFBundleURLName: $(BUNDLE_ID)
@@ -53,6 +61,7 @@ targets:
     sources: [Tunnel, Shared]
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID).tunnel
+      PROVISIONING_PROFILE_SPECIFIER: $(TUNNEL_PROFILE)
     info:
       path: Tunnel/Info.plist
       properties:
