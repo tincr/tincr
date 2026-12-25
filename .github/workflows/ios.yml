@@ -1,0 +1,46 @@
+name: iOS
+on:
+  pull_request:
+    paths: &paths
+      - .cargo/**
+      - .github/workflows/ios.yml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/**
+      - ios/**
+  push:
+    branches: [main]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        run: |
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  xcodegen.zip" | shasum -a 256 -c
+          unzip -q xcodegen.zip
+          echo "$PWD/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build tincd and the Xcode project
+        run: ios/build.sh
+      - name: Build for iPhones, unsigned
+        run: >
+          xcodebuild build -project ios/Tincr.xcodeproj -scheme Tincr
+          -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO
+      - name: Test in the simulator
+        run: >
+          xcodebuild test -project ios/Tincr.xcodeproj -scheme Tincr
+          -destination "platform=iOS Simulator,OS=26.5,name=iPhone 17" CODE_SIGNING_ALLOWED=NO
