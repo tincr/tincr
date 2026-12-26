@@ -38,6 +38,7 @@ if [[ $old != "$version" ]]; then
   for crate in tincd tinc-tools; do
     sed -i "/^name = \"$crate\"$/{n;s/.*/version = \"$version\"/}" Cargo.lock
   done
+  sed -i "s/^version: \".*\"$/version: \"$version\"/" homeassistant/tincr/config.yaml
   git commit -am "release $version"
   git push "$url" "HEAD:refs/heads/$branch"
   pr=$(gh pr create --repo "$repo" --base main --head "$branch" --label merge-queue \

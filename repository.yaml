@@ -1,0 +1,4 @@
+# Home Assistant reads this file when a user adds the repository to the
+# app store. The app is in homeassistant/tincr.
+name: tincr
+url: https://github.com/tincr/tincr

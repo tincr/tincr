@@ -1,0 +1,24 @@
+# nix/ha-app.nix reads `version` and `image`. Keep the double quotes.
+# scripts/create-release.sh sets `version`.
+name: tincr
+version: "0.2.0"
+slug: tincr
+description: Mesh VPN that is compatible with tinc 1.1
+url: https://github.com/tincr/tincr
+arch:
+  - aarch64
+  - amd64
+image: "ghcr.io/tincr/tincr-homeassistant-{arch}"
+host_network: true
+privileged:
+  - NET_ADMIN
+devices:
+  - /dev/net/tun
+options:
+  addresses: []
+  log_level: info
+schema:
+  invite_url: "str?"
+  addresses:
+    - "match(^[0-9a-fA-F:.]+/[0-9]{1,3}$)"
+  log_level: "list(info|debug|trace)"

@@ -1,0 +1,14 @@
+configuration:
+  invite_url:
+    name: Invitation URL
+    description: >-
+      The URL that `tinc invite` printed on a node of the network. The app
+      uses it one time, on the first start.
+  addresses:
+    name: VPN addresses
+    description: >-
+      The addresses of this device in the VPN, with the prefix length of the
+      VPN range. Example: 10.20.0.5/24.
+  log_level:
+    name: Log level
+    description: The quantity of detail in the log of the app.

@@ -38,6 +38,13 @@ nix build github:Mic92/tincr#packages.x86_64-linux.tincd
 Both offer the same APK. [docs/ANDROID.md](docs/ANDROID.md) shows how to
 add a phone to your network.
 
+### Home Assistant
+
+In the app store of Home Assistant, add the repository
+`https://github.com/tincr/tincr` and install **tincr**. The
+**Documentation** tab of the app shows how to join a network
+([homeassistant/tincr/DOCS.md](homeassistant/tincr/DOCS.md)).
+
 ## Getting started
 
 [docs/QUICKSTART.md](docs/QUICKSTART.md) sets up a two-node mesh.

@@ -64,6 +64,18 @@
           # Pre-Haswell x86_64 (no AVX2). See baselineCpu in tincd.nix.
           tincd-compat = self.packages.${system}.tincd.override { baselineCpu = true; };
         }
+        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux" || system == "aarch64-linux") {
+          # Image of the Home Assistant app in homeassistant/tincr. Such
+          # devices include Atom boxes, so x86_64 gets the build without
+          # the AVX2 floor.
+          ha-app-image = pkgs.callPackage ./nix/ha-app.nix {
+            tincd =
+              if system == "x86_64-linux" then
+                self.packages.${system}.tincd-compat
+              else
+                self.packages.${system}.tincd;
+          };
+        }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
           tincd-android =
             let
@@ -136,6 +148,12 @@
             tincrModule = self.nixosModules.tincr;
           };
         }
+        // pkgs.lib.optionalAttrs (system == "x86_64-linux" || system == "aarch64-linux") {
+          nixos-ha-app = pkgs.callPackage ./nix/nixos-test-ha-app.nix {
+            inherit tincd;
+            image = self.packages.${system}.ha-app-image;
+          };
+        }
       );
 
       formatter = treefmt;
@@ -150,15 +168,22 @@
             sha256 = "sha256-KapD+CB0ot7jPfP1W6IwdEYjGKacsDql4JA1KuJmvWQ=";
           };
           tag = primaryRepo.tag or null;
+          inherit ((import "${nixbot}/nix/lib.nix").effects { inherit pkgs; }) mkEffect;
         in
         {
           onPush.default.outputs.effects =
             nixpkgs.lib.optionalAttrs (tag != null && nixpkgs.lib.hasPrefix "v" tag)
               {
                 android-publish = pkgs.callPackage ./nix/android-publish {
-                  inherit ((import "${nixbot}/nix/lib.nix").effects { inherit pkgs; }) mkEffect;
+                  inherit mkEffect tag;
                   release = self.packages.x86_64-linux.tincr-app-release;
-                  inherit tag;
+                };
+                ha-app-publish = pkgs.callPackage ./nix/ha-app-publish {
+                  inherit mkEffect tag;
+                  images = [
+                    self.packages.x86_64-linux.ha-app-image
+                    self.packages.aarch64-linux.ha-app-image
+                  ];
                 };
               };
         };
