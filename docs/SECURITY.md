@@ -1,101 +1,111 @@
 # Security model
 
-This document describes what tincr (and the tinc 1.1 protocol it
-implements) does and does **not** protect against. Read it before you
-hand out an invitation to a node you do not fully control.
+A mesh VPN has two kinds of attackers: those outside the mesh and those who are already a member of it.
+Tincr protects you well against outsiders. By default, it does **not** protect you against a malicious member.
 
-For the cryptographic details of the transport, see
-[`PROTOCOL.md`](PROTOCOL.md). This file is about the trust boundary
-*above* the crypto.
+If all nodes in the mesh belong to you, the defaults are fine.
+If you want to invite a friend, a customer or a CI runner, read on before you hand out the invitation.
 
-## Trust boundary
+## Protection against outsiders
 
-**Every authenticated member of a tinc mesh is fully trusted for
-routing decisions across the entire mesh.** This is inherent to the
-tinc 1.1 meta-protocol, which tincr inherits for wire
-compatibility. It is not a tincr bug.
+All traffic between nodes is encrypted and authenticated with SPTPS, tinc's own transport protocol
+(see [PROTOCOL.md](PROTOCOL.md#sptps) for the details). It provides:
 
-Once a node has a valid Ed25519 key in another node's `hosts/`
-directory and can complete the SPTPS handshake, it can:
+- **Authentication.** Both ends prove their identity with their Ed25519 key.
+- **Confidentiality and integrity.** Nobody on the network path can read or modify the traffic.
+- **Forward secrecy.** A key stolen later does not decrypt traffic recorded earlier.
+- **Replay protection.** Recorded packets cannot be sent again.
 
-- announce arbitrary `ADD_SUBNET` messages and have traffic for any
-  IP range in the mesh routed to itself (hijack / blackhole)
-- announce arbitrary `ADD_EDGE` messages, inventing links between
-  other nodes with chosen weights, steering third-party traffic
-  through itself or away from a victim
-- send `DEL_EDGE` for links it is not party to and partition the
-  mesh
-- flood gossip to exhaust CPU/memory on every other node
+This also holds for traffic that is relayed through other nodes: a relay forwards packets without being able to decrypt them.
 
-Gossip is flooded and accepted on the strength of the *neighbour's*
-meta-connection, not signed by the originating node. There is no way
-for a recipient to distinguish "C really announced 10.0.0.0/8" from "B
-made that up about C".
+## Post-quantum key exchange
 
-## What SPTPS gives you
+An attacker can record encrypted traffic today and decrypt it once quantum computers are able to break X25519.
+With `SPTPSKex = x25519-mlkem768`, tincr combines X25519 with ML-KEM-768, which is designed to resist quantum computers.
+An attacker would have to break both to read the recorded traffic.
 
-SPTPS (the transport, see [`PROTOCOL.md#sptps`](PROTOCOL.md#sptps))
-provides, against an attacker **outside** the mesh:
+New nodes use it by default: `tinc init` adds the setting to the host file, and invitations pass it on if the inviting node uses it.
+Existing nodes keep their configuration. To enable it for one of them, add this line to its host file and copy the file to all other nodes:
 
-- mutual authentication of the two endpoints (Ed25519)
-- confidentiality and integrity of meta and data traffic
-  (ChaCha20-Poly1305 / AES-GCM, with forward secrecy)
-- replay protection on the data channel
+```conf
+# hosts/NAME
+SPTPSKex = x25519-mlkem768
+```
 
-SPTPS does **not** provide:
+Two nodes use it with each other if both of their host files contain this line. Otherwise they use X25519, which is also the case for connections to tinc nodes.
 
-- integrity of routing state against a malicious *member*
-- authorisation: possession of any accepted key equals full routing
-  authority by default
-- DoS resistance against a member
+Both nodes decide this from their own copies of the two host files.
+**If the copies differ, the nodes cannot connect** and log `BadKex`. The setting is therefore ignored in `tinc.conf`, which other nodes cannot see.
 
-In short: SPTPS keeps the outside out. It does nothing about a hostile
-inside.
+It adds about 2.3 KB to each handshake and does not affect throughput.
+Joining a network with an invitation always uses X25519. The invitation contains no private keys, but an attacker who records it could later read the configuration that is sent to the new node.
 
-## Mitigations
+## What a malicious member can do
 
-Both knobs below default to **off** for compatibility with stock C
-tinc deployments.
+**By default, every member of the mesh is trusted to make routing decisions for the entire mesh.**
+Nodes announce subnets and connections to their neighbours, which forward these announcements to the rest of the mesh.
+The announcements are not signed by the node they are about.
+If B announces that C owns `10.0.0.0/8`, the other nodes cannot verify that this really came from C.
 
-| Option | Effect | Use when |
-| --- | --- | --- |
-| `StrictSubnets = yes` | Ignore `ADD_SUBNET` for any prefix not already listed in the local `hosts/NAME` file for that node. Peers can only route what you wrote down for them. | Nodes are operated by different parties, or any node runs on hardware you don't control (laptops, cloud VMs). |
-| `TunnelServer = yes` | Do not forward gossip between meta-connections; treat each direct peer as its own island. Implies `StrictSubnets`. | Hub-and-spoke / "VPN concentrator" topologies where spokes must never influence each other's routing. |
+This is part of the tinc 1.1 protocol, and tincr keeps it to stay compatible. A malicious member can:
 
-Neither option stops a malicious member from blackholing traffic
-addressed *to its own* authorised subnets, or from flooding its direct
-neighbour. They constrain reach, not behaviour.
+- **Hijack traffic.** It can announce any subnet as its own (`ADD_SUBNET`). Traffic for these addresses is then sent to it, and it can read or drop it.
+- **Redirect traffic.** It can invent connections between other nodes (`ADD_EDGE`) to pull their traffic through itself or away from a victim. It cannot decrypt this traffic, but it can drop it.
+- **Split the mesh.** It can announce that connections between other nodes are gone (`DEL_EDGE`).
+- **Overload other nodes.** It can flood the mesh with announcements that every node has to process.
 
-## Hardened config (multi-tenant / low-trust mesh)
+## Restricting members
+
+Two options in `tinc.conf` limit what a member can do. Both are off by default, as in tinc 1.1.
+
+- **`StrictSubnets = yes`** only accepts subnets that are listed in your local `hosts/NAME` file of the node that announces them.
+  This prevents hijacking. Use it if nodes belong to different people or run on hardware you do not control.
+  It only protects the node it is set on, so set it on every node.
+- **`TunnelServer = yes`** is meant for a central hub whose clients should not influence each other.
+  The hub ignores what a client announces about other nodes and does not pass announcements on. It implies `StrictSubnets`.
+
+Some attacks remain possible. `StrictSubnets` does not check announced connections, so a member can still redirect traffic or split the mesh.
+With either option, a member can still drop traffic for its own subnets or flood the nodes it is connected to.
+
+### Example configuration
 
 ```conf
 # tinc.conf
 StrictSubnets = yes
-# On a hub that should isolate its spokes from each other, also:
+# On a hub that should isolate its clients from each other, also set:
 # TunnelServer = yes
 Broadcast = no
-AutoConnect = no        # only dial peers you ConnectTo explicitly
+AutoConnect = no        # only connect to nodes listed in ConnectTo
 ```
 
 ```conf
-# hosts/NAME — enumerate exactly what NAME may carry; nothing else
-# will be accepted from gossip.
+# hosts/NAME: list every subnet that NAME is allowed to use
 Subnet = 10.42.7.0/24
 Ed25519PublicKey = ...
 ```
 
-With `StrictSubnets`, the `hosts/` directory *is* your authorisation
-database. Review changes to it like you would firewall rules.
+With `StrictSubnets`, the `hosts/` directory decides who may use which addresses.
+Review changes to it as carefully as you would review firewall rules.
+Restart tincd after changing it, as a reload does not pick up all changes yet.
 
-## When this is fine
+## Sandboxing the daemon
 
-If every node in the mesh is yours (same operator, same threat
-model), the defaults are fine and you can stop reading. The above
-matters when you invite a friend, a customer, or a CI runner.
+On Linux, tincd can limit its own file access, so that a bug in it does less damage.
+It uses Landlock, which needs kernel 5.13 or newer. Set `Sandbox` in `tinc.conf`:
+
+| Value | File access | Hook scripts | Without Landlock support |
+| --- | --- | --- | --- |
+| `none` (default) | not restricted | work | - |
+| `normal` | only the files tincd needs | scripts that need an interpreter, such as `#!/bin/sh`, fail | logs a warning and continues |
+| `high` | only the files tincd needs | never run | refuses to start |
+
+The sandbox starts after `tinc-up` has run, so `tinc-up` normally works with every setting.
+The exception is `DeviceStandby = yes`, where `tinc-up` runs later.
+All later scripts, including `tinc-down`, `host-up` and `subnet-up`, are affected.
+
+The sandbox only covers files. It does not restrict system calls or network access.
 
 ## Reporting security issues
 
-There is no private security contact at the moment. Please open an
-issue at <https://github.com/Mic92/tincr/issues>. If you need to
-disclose privately, open an issue saying only that and we will arrange
-a channel.
+Please do not open a public issue for security problems.
+Report them privately through [GitHub security advisories](https://github.com/tincr/tincr/security/advisories/new) instead.

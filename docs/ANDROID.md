@@ -92,7 +92,7 @@ AutoConnect = no
 ```
 
 The phone stays reachable: the first packet from either side wakes it. This
-needs a tincr node, not a C tinc one, as the inviter. See `OnDemand` in
+needs a tincr node, not a tinc one, as the inviter. See `OnDemand` in
 tinc.conf(5).
 
 A phone that has already joined needs [a new invitation](#replace-a-phone).

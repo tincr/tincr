@@ -194,19 +194,24 @@ fn expand_name(name: &str) -> Result<String, String> {
 /// `shards > 1` on a Linux multi-queue TUN).
 type ShardTuns = Vec<Box<dyn Device + Send>>;
 
+fn device_type(config: &tinc_conf::Config, mode: RoutingMode) -> String {
+    config.lookup("DeviceType").next().map_or_else(
+        || match mode {
+            RoutingMode::Router => "tun".to_owned(),
+            RoutingMode::Switch | RoutingMode::Hub => "tap".to_owned(),
+        },
+        |e| e.get_str().to_ascii_lowercase(),
+    )
+}
+
 /// The clone device a kernel TUN/TAP is opened through (`Device`, else
 /// `/dev/net/tun`). `None` for device types that open nothing by path at
 /// runtime.
-pub(super) fn device_node(config: &tinc_conf::Config) -> Option<PathBuf> {
+fn device_node(config: &tinc_conf::Config, device_type: &str) -> Option<PathBuf> {
     if !cfg!(any(target_os = "linux", target_os = "android")) {
         return None;
     }
-    let ty = config
-        .lookup("DeviceType")
-        .next()?
-        .get_str()
-        .to_ascii_lowercase();
-    matches!(ty.as_str(), "tun" | "tap").then(|| {
+    matches!(device_type, "tun" | "tap").then(|| {
         config.lookup("Device").next().map_or_else(
             || PathBuf::from("/dev/net/tun"),
             |e| PathBuf::from(e.get_str()),
@@ -220,30 +225,14 @@ pub(super) fn device_node(config: &tinc_conf::Config) -> Option<PathBuf> {
 )]
 fn open_device(
     config: &tinc_conf::Config,
+    device_type: &str,
     shards: usize,
     shards_explicit: bool,
 ) -> Result<(Box<dyn Device>, ShardTuns), SetupError> {
-    let device_type = config
-        .lookup("DeviceType")
-        .next()
-        .map(|e| e.get_str().to_ascii_lowercase());
-    let device: Box<dyn Device> = match device_type.as_deref() {
-        None => {
-            // Default is `dummy` so the integration-test suite (and
-            // `tinc fsck`/CI dry-runs) can boot the daemon unprivileged
-            // without `/dev/net/tun`. But a fresh `tinc init` + `tincd`
-            // then "works" with peers connected and zero packets
-            // flowing, which is a baffling failure mode — so shout
-            // about it. `warn!` lands in the default log output; users
-            // following the quickstart will see it.
-            log::warn!(target: "tincd",
-                       "DeviceType not set; using dummy device — NO packets will flow. \
-                        Set `DeviceType = tun` (or tap) in tinc.conf for a real tunnel.");
-            Box::new(tinc_device::Dummy)
-        }
-        Some("dummy") => Box::new(tinc_device::Dummy),
+    let device: Box<dyn Device> = match device_type {
+        "dummy" => Box::new(tinc_device::Dummy),
         #[cfg(unix)]
-        Some("fd") => {
+        "fd" => {
             // `Device` = fd number, or socket path (`@` =
             // abstract) for SCM_RIGHTS handover.
             let dev_str = config
@@ -273,8 +262,8 @@ fn open_device(
             Box::new(tun)
         }
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        Some("tun") => {
-            let node = device_node(config).unwrap_or_default();
+        "tun" => {
+            let node = device_node(config, device_type).unwrap_or_default();
             // Real kernel TUN via `/dev/net/tun` + TUNSETIFF; needs `CAP_NET_ADMIN` (the
             // netns harness grants it in a userns via bwrap). `Interface = NAME` attaches
             // to a precreated persistent device, which the netns test then moves into a
@@ -313,11 +302,8 @@ fn open_device(
             Box::new(tun)
         }
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        Some("tap") => {
-            // TODO: auto-derive tap when Mode != router and
-            // DeviceType is unset. We only handle the explicit
-            // form here; the cross-impl test sets it explicitly.
-            let node = device_node(config).unwrap_or_default();
+        "tap" => {
+            let node = device_node(config, device_type).unwrap_or_default();
             let cfg = tinc_device::DeviceConfig {
                 device: Some(node.display().to_string()),
                 iface: config
@@ -331,7 +317,7 @@ fn open_device(
             Box::new(tun)
         }
         #[cfg(target_os = "macos")]
-        Some("tun" | "utun") => {
+        "tun" | "utun" => {
             // C tinc's `DeviceType=utun` reads the unit number from
             // `Device` (e.g. `Device=utun10` or `/dev/utun10`); on
             // macOS `Interface` is the user-visible name and may be
@@ -360,16 +346,16 @@ fn open_device(
             Box::new(tun)
         }
         #[cfg(target_os = "macos")]
-        Some("tap") => {
+        "tap" => {
             return Err(SetupError::Config(
                 "DeviceType=tap is not supported on macOS (no vmnet backend). \
                  Use DeviceType=tun (utun) instead."
                     .into(),
             ));
         }
-        Some(other) => {
+        other => {
             return Err(SetupError::Config(format!(
-                "DeviceType={other} not supported yet; use dummy or fd"
+                "DeviceType={other} is unknown or not supported on this platform"
             )));
         }
     };
@@ -809,12 +795,14 @@ impl Daemon {
 
         let mut settings = load_settings(&config)?;
 
-        let n_shards = resolve_shards(&settings, &config);
+        let device_type = device_type(&config, settings.routing_mode);
+        let n_shards = resolve_shards(&settings, &device_type);
         settings.sockopts.shard_group = n_shards > 1;
 
         // device
-        let clone_node = device_node(&config);
-        let (device, shard_tuns) = open_device(&config, n_shards, settings.shards.is_some())?;
+        let clone_node = device_node(&config, &device_type);
+        let (device, shard_tuns) =
+            open_device(&config, &device_type, n_shards, settings.shards.is_some())?;
         // open_device may have fallen back to a single queue.
         #[cfg_attr(not(target_os = "linux"), expect(unused_variables))]
         let n_shards = if shard_tuns.is_empty() {
@@ -1178,15 +1166,18 @@ mod tests {
         let tun = Some(PathBuf::from("/dev/net/tun"));
         for (lines, want) in [
             (&["DeviceType = tun"][..], tun.clone()),
-            (&["DeviceType = TAP"], tun),
+            (&["DeviceType = TAP"], tun.clone()),
             (
                 &["DeviceType = tun", "Device = /dev/tun"],
                 Some("/dev/tun".into()),
             ),
             (&["DeviceType = fd", "Device = 3"], None),
-            (&[], None),
+            (&["DeviceType = dummy"], None),
+            (&[], tun),
         ] {
-            assert_eq!(device_node(&cfg_from(lines)), want, "{lines:?}");
+            let cfg = cfg_from(lines);
+            let ty = device_type(&cfg, RoutingMode::Router);
+            assert_eq!(device_node(&cfg, &ty), want, "{lines:?}");
         }
     }
 
@@ -1259,7 +1250,7 @@ mod tests {
         let srv = serve_fd_once(listener);
 
         let cfg = cfg_from(&["DeviceType = fd", &format!("Device = {}", path.display())]);
-        let (dev, shard_tuns) = open_device(&cfg, 1, false).unwrap();
+        let (dev, shard_tuns) = open_device(&cfg, "fd", 1, false).unwrap();
         assert_eq!(dev.mode(), tinc_device::Mode::Tun);
         assert!(shard_tuns.is_empty());
         srv.join().unwrap();
@@ -1275,7 +1266,7 @@ mod tests {
         let srv = serve_fd_once(listener);
 
         let cfg = cfg_from(&["DeviceType = fd", &format!("Device = @{name}")]);
-        let (dev, _) = open_device(&cfg, 1, false).unwrap();
+        let (dev, _) = open_device(&cfg, "fd", 1, false).unwrap();
         assert_eq!(dev.mode(), tinc_device::Mode::Tun);
         srv.join().unwrap();
     }
@@ -1285,7 +1276,7 @@ mod tests {
     #[cfg(unix)]
     fn device_fd_missing_socket_fails() {
         let cfg = cfg_from(&["DeviceType = fd", "Device = /nonexistent/tun.sock"]);
-        assert!(open_device(&cfg, 1, false).is_err());
+        assert!(open_device(&cfg, "fd", 1, false).is_err());
     }
 
     /// `build_listeners` no-config default = `open_listeners`.

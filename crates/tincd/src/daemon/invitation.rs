@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use tinc_conf::invitations::{self, Claim};
+use tinc_crypto::hybrid::SptpsKex;
 use tinc_crypto::invite::Headers;
 use tinc_crypto::sign::PUBLIC_LEN;
 use tinc_sptps::Output;
@@ -141,11 +142,11 @@ impl Daemon {
         claim: &Claim,
         pubkey: &[u8],
     ) -> Result<bool, ServeError> {
-        let pubkey = invitation_serve::parse_pubkey(pubkey)?;
+        let (pubkey, kex) = invitation_serve::parse_pubkey(pubkey)?;
         // Again: the invitation, the name or the key may have changed.
         let admit = self.admit(name, &headers, claim, &pubkey)?;
         if admit != Admit::Done {
-            self.register_invited(id, name, headers, &pubkey, &admit)?;
+            self.register_invited(id, name, headers, (&pubkey, kex), &admit)?;
             if let Err(e) = claim.finish(&pubkey) {
                 log::warn!(target: "tincd::auth", "Marking the invitation as used: {e}");
             }
@@ -184,12 +185,12 @@ impl Daemon {
         id: ConnId,
         name: &str,
         headers: Headers,
-        pubkey: &[u8; PUBLIC_LEN],
+        (pubkey, kex): (&[u8; PUBLIC_LEN], SptpsKex),
         admit: &Admit,
     ) -> Result<(), ServeError> {
         let Headers { replace, env } = headers;
         let host_path = if *admit == Admit::New {
-            invitation_serve::write_key(&self.hosts, name, pubkey)?
+            invitation_serve::write_key(&self.hosts, name, pubkey, kex)?
         } else {
             self.hosts.file(name)
         };

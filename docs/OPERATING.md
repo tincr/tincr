@@ -19,8 +19,8 @@ tincd -n NETNAME -D
 tincd -n NETNAME
 ```
 
-Under systemd use `Type=notify` and run foreground (`-D`); journald
-captures stderr. A sample instanced unit is in
+Under systemd use `Type=notify` and run foreground (`-D`).
+journald captures stderr. A sample instanced unit is in
 [`contrib/tincd@.service`](../contrib/tincd@.service).
 
 ### Socket activation
@@ -31,7 +31,7 @@ own the TCP meta-listener: the daemon adopts the passed fd(s) and
 opens the paired UDP socket on the same address itself (so the
 `.socket` unit needs only `ListenStream=`, no `ListenDatagram=`).
 With socket activation, `BindToAddress`/`ListenAddress`/`Port` in
-`tinc.conf` are ignored — the `.socket` unit is the bind config.
+`tinc.conf` are ignored. The information instead comes from the `.socket` unit.
 
 ## Signals
 
@@ -60,9 +60,6 @@ re-opening:
 - `Port`, `BindToAddress`, `ListenAddress`, `AddressFamily`
 - `Device`, `DeviceType`, `Interface`, `Mode`
 - private key paths, `HostsOverlayDirectory`
-
-The daemon warns when it sees `Port`/`AddressFamily`/`Interface`/
-`HostsOverlayDirectory` changed on reload; for the others, restart.
 
 ## Log files and rotation
 
@@ -127,10 +124,9 @@ tinc -n NET retry               # reconnect now (after resume/NAT change)
 tinc -n NET purge               # forget unreachable nodes
 ```
 
-### Reading `tinc info NODE`
+###  `tinc info NODE`
 
-`tinc -n NET info PEER` prints a fixed-layout block; the interesting
-fields for transport debugging:
+Here are the interesting fields of `tinc -n NET info PEER` for transport debugging:
 
 ```
 Node:         bob
@@ -149,7 +145,8 @@ Edges:        alice hub
 Subnets:      10.0.0.2/32
 ```
 
-`Reachability:` is the first thing to check; it is one of:
+`Reachability:` is the first thing to check.
+The table below explains different states of it:
 
 | value | meaning |
 |---|---|
@@ -161,40 +158,54 @@ Subnets:      10.0.0.2/32
 | `directly with TCP` | direct meta-connection but no working UDP; data tunnels over TCP |
 | `none, forwarded via X` | nexthop is `X`'s TCP socket; should be transient |
 
-`Status:` flags worth knowing: `udp_confirmed` = at least one UDP
-probe reply seen; `validkey` = tunnel SPTPS up; `sptps` = peer
-speaks the SPTPS protocol (always set for tincr peers).
+`Status:` flags worth knowing:
+- `udp_confirmed` = at least one UDP probe reply seen
+- `validkey` = tunnel SPTPS up
+- `sptps` = peer speaks the SPTPS protocol (always true for tincr peers).
 
-### Reading `tinc dump nodes`
+### Understanding `tinc dump nodes`
 
-One line per node; the trailing fields are
-`… nexthop VIA via VIA distance N pmtu PMTU (min MIN max MAX) [rtt MS]`.
-During PMTU discovery `min`/`max` converge; `min 0` means no UDP
-reply has ever been received from that node (data will go TCP).
+The command prints one long line per node.
+To debug a single node, `tinc info NODE` is easier to read. `dump nodes` is useful to compare all nodes at once.
+The interesting part is at the end of the line:
 
-### Reading `tinc dump edges`
+```
+bob id 8f3… nexthop hub via bob distance 2 pmtu 1417 (min 1417 max 1417) rx 100 50000 tx 200 100000 rtt 14.327
+```
 
-One line per directed meta-connection with the advertised weight.
-A weight in the hundreds when the real RTT is tens of ms means the
-connect-time sample included a SYN retransmit; it is re-measured
-from PING/PONG and re-gossiped within a few `PingInterval`s.
+| field | meaning |
+|---|---|
+| `nexthop hub` | Traffic that has to go over TCP is sent to `hub` first. |
+| `via bob` | UDP packets are sent to this node. If it is the node itself, UDP does not need a relay. |
+| `distance 2` | Number of connections between this node and `bob`. `1` means that they are directly connected over TCP. |
+| `pmtu 1417` | Largest packet in bytes that fits through the UDP path (path MTU). |
+| `min`, `max` | tincd finds the path MTU by sending test packets of different sizes. The result lies between these two values, and they are equal once it is found. |
+| `rx`, `tx` | Packets and bytes received from and sent to the node. |
+| `rtt 14.327` | Round-trip time over UDP in milliseconds. Missing if it has not been measured. |
 
-## Post-quantum key exchange
+`min 0` means that UDP to this node is currently not confirmed to work, so traffic goes over TCP.
+This is normal for nodes without recent traffic, because tincd only tests the path when it is used.
+If it stays at 0 while you send traffic, UDP is probably blocked (see [Troubleshooting](TROUBLESHOOTING.md#no-direct-udp-stuck-on-tcp)).
 
-Opt-in via `SPTPSKex = x25519-mlkem768` in `hosts/NODE`. The hybrid
-exchange is used on a link only if **both** nodes ask for it, judged
-from the two host files each end reads. A `tinc.conf` value is ignored
-with a warning, because the peer cannot see it. Otherwise the link
-falls back to `x25519`, so a half-rolled-out mesh or a C tinc peer
-just gets the classic exchange. Both ends must run a tincr that
-implements this rule; older builds read only the peer's file and fail
-with `BadKex` against a node that advertises the key. Default
-(`x25519`) is byte-identical to C tinc on the wire.
+### Understanding `tinc dump edges`
 
-Cost: ~2.3 KB extra per handshake (1184 B encapsulation key +
-1088 B ciphertext), sub-millisecond CPU. No
-steady-state overhead. The invitation handshake is always classical
-(the joiner has no host file yet).
+An edge is a direct TCP connection between two nodes. The command prints two lines per connection, one for each direction:
+
+```
+alice to bob at 203.0.113.7 port 655 local 192.168.1.5 port 655 options 700000c weight 14
+```
+
+| field | meaning |
+|---|---|
+| `alice to bob` | `alice` announces that it is connected to `bob`. |
+| `at 203.0.113.7 port 655` | Address of `bob` as seen by `alice`, with the port that `bob` uses for UDP. |
+| `local 192.168.1.5 port 655` | Address of `alice` in its own network, with its UDP port. Nodes in the same network can use it to connect directly. |
+| `options` | Connection settings as a hexadecimal number. Rarely needed. |
+| `weight 14` | Latency of the connection in milliseconds, unless `Weight` is set in the config. If several paths have the same number of hops, tincd prefers the one with the lowest total weight. |
+
+The first weight is measured while connecting and can be far too high if a packet gets lost at that moment.
+tincd corrects this by itself after a few pings.
+If a weight stays wrong, see [Troubleshooting](TROUBLESHOOTING.md#traffic-detours-through-a-slower-relay).
 
 ## Metrics / observability
 
@@ -313,20 +324,18 @@ A `tinc.conf` value is ignored with a warning, because the peer cannot
 see it.
 
 AES-GCM is used on an edge only if both nodes ask for it; otherwise
-the edge uses `chacha20-poly1305`. C tinc 1.1 ignores the key and
+the edge uses `chacha20-poly1305`. tinc 1.1 ignores the key and
 always behaves as `chacha20-poly1305`.
 
 If `aes-256-gcm` is configured on a CPU without the AES/PMULL
-extensions, tincr logs a one-time warning at startup: ring's
-bitsliced fallback is constant-time but slow, and on other
-implementations table-based AES is a cache-timing side-channel risk.
-Use the default there.
+extensions, tincr logs a one-time warning, because AES is slow
+without them. Use the default there.
 
 ## Benchmarks
 
 The `throughput` bench measures end-to-end iperf3 over a real TUN
-path between two daemons (Rust↔Rust, C↔C, Rust↔C) and reports the
-Rust/C ratio. Absolute Mbps is machine-local; the ratio is what you
+path between two daemons (tincr↔tincr, tinc↔tinc, tincr↔tinc) and reports the
+tincr/tinc ratio. Absolute Mbps is machine-local; the ratio is what you
 compare across commits.
 
 **Linux** (unprivileged, via bwrap+netns):

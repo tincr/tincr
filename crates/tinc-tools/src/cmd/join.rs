@@ -27,7 +27,8 @@
 //!    chunks as type-0 records, then a zero-length type-1 record as
 //!    terminator.
 //! 10. We accumulate type-0 chunks. On type-1 we parse and check them,
-//!     and send our pubkey back as type-1 record.
+//!     and send our pubkey back as type-1 record. If the invitation offers the
+//!     post-quantum key exchange, " x25519-mlkem768" follows the key.
 //! 11. Daemon writes pubkey to hosts/OURNAME, sends type-2 (zero-len)
 //!     as ack.
 //! 12. We write the key, hosts/* and then tinc.conf.
@@ -72,6 +73,7 @@ use nix::fcntl::OFlag;
 use nix::unistd::geteuid;
 use tinc_conf::write_pem;
 use tinc_crypto::b64;
+use tinc_crypto::hybrid::SptpsKex;
 use tinc_crypto::invite::fingerprint_hash;
 use tinc_crypto::os_rng;
 use tinc_crypto::sign::{PUBLIC_LEN, SigningKey};
@@ -306,13 +308,20 @@ pub fn join(url: &str, mode: &Mode<'_>) -> Result<(), CmdError> {
                 }
                 Output::Record { record_type: 1, .. } => {
                     let force = matches!(mode, Mode::Full { force: true, .. });
-                    invited = Some(Invited::parse(&data, force)?);
+                    let config = Invited::parse(&data, force)?;
+                    let mut reply = pubkey_b64.clone();
+                    // Without `Full` our own host file would not get it.
+                    if config.hybrid_kex && matches!(mode, Mode::Full { .. }) {
+                        reply.push(' ');
+                        reply.push_str(SptpsKex::X25519MlKem768.as_str());
+                    }
+                    invited = Some(config);
                     if matches!(mode, Mode::IdentityOnly(None)) {
                         // The only copy: rather too early than lost.
                         write_pem(io::stdout().lock(), keypair::TY_PRIVATE, &key.to_blob())
                             .map_err(io_err("<stdout>"))?;
                     }
-                    send_record(&mut sptps, &mut sock, 1, pubkey_b64.as_bytes())?;
+                    send_record(&mut sptps, &mut sock, 1, reply.as_bytes())?;
                 }
                 Output::Record { record_type: 2, .. } => break 'exchange,
                 Output::Record { record_type, .. } => {

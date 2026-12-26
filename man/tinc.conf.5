@@ -94,7 +94,22 @@ TUN/TAP device node (default
 .Pa /dev/net/tun
 on Linux).
 .It Va DeviceType Li = tun | tap | dummy | fd
-Override device-type autodetection.
+The type of the virtual network device.
+By default it follows
+.Va Mode :
+.Sy tun
+for
+.Sy router ,
+.Sy tap
+for
+.Sy switch
+and
+.Sy hub .
+.Sy dummy
+opens no device, for nodes that only relay traffic of others.
+.Sy fd
+takes an open device from
+.Va Device .
 .It Va Interface Li = Ar NAME
 Network interface name to assign to the device.
 .It Va DeviceStandby Li = yes | no Pq no
@@ -320,7 +335,7 @@ Broadcast includes the broadcast address of a known subnet and a
 .El
 .Ss Accepted but ignored
 The following server variables are recognised by the parser for
-compatibility with the C implementation but have no effect in this
+compatibility with tinc but have no effect in this
 build:
 .Va ExperimentalProtocol
 (always on),
@@ -381,7 +396,7 @@ AEAD for SPTPS records on edges to this node.
 Used on a link only if both nodes' host files ask for it; otherwise the
 link uses
 .Sy chacha20-poly1305 .
-The default is wire-identical to C tinc, which ignores this key.
+The default is wire-identical to tinc, which ignores this key.
 A one-time warning is logged if
 .Sy aes-256-gcm
 is selected on a CPU without AES/PMULL hardware.
@@ -399,10 +414,9 @@ Key-exchange mode for SPTPS sessions with this node.
 .Sy x25519-mlkem768
 adds an ML-KEM-768 encapsulation alongside the X25519 ECDH for
 post-quantum ("harvest now, decrypt later") resistance.
-Used on a link only if both nodes' host files ask for it (or, without a
-host-file value, tinc.conf does); otherwise the link uses
+Used on a link only if both nodes' host files ask for it; otherwise the link uses
 .Sy x25519 .
-The default is wire-identical to C tinc.
+The default is wire-identical to tinc.
 .El
 .Ss Accepted but ignored
 .Va Cipher ,

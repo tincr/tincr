@@ -9,7 +9,7 @@
 //!   ed25519_key.priv       # PEM, mode 0600
 //!   tinc-up                # stub script, mode 0755
 //!   hosts/
-//!     alice                # "Ed25519PublicKey = <b64>\n"
+//!     alice                # "Ed25519PublicKey = <b64>\nSPTPSKex = x25519-mlkem768\n"
 //!   cache/                 # empty
 //! ```
 //!
@@ -52,6 +52,7 @@ use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use tinc_crypto::b64;
+use tinc_crypto::hybrid::SptpsKex;
 
 /// `tinc init NAME` on the resolved `Paths`. Progress goes to stderr; stdout is
 /// for command output. No rollback on partial failure (module doc).
@@ -127,7 +128,12 @@ pub fn run(paths: &Paths, name: &str) -> Result<(), CmdError> {
         let host_path = paths.host_file(name);
         let mut f = open_nofollow(&host_path, OpenKind::Append, 0o666)?;
         let pubkey_b64 = b64::encode(sk.public_key());
-        writeln!(f, "Ed25519PublicKey = {pubkey_b64}").map_err(io_err(&host_path))?;
+        write!(
+            f,
+            "Ed25519PublicKey = {pubkey_b64}\nSPTPSKex = {}\n",
+            SptpsKex::X25519MlKem768
+        )
+        .map_err(io_err(&host_path))?;
     }
 
     // tinc-up stub (Unix only)
@@ -212,10 +218,9 @@ mod tests {
         let conf = fs::read_to_string(paths.tinc_conf()).unwrap();
         assert_eq!(conf, "Name = alice\n");
 
-        // hosts/alice: one config line, tinc-b64 pubkey.
         let host = fs::read_to_string(paths.host_file("alice")).unwrap();
         let line = host.strip_prefix("Ed25519PublicKey = ").unwrap();
-        let b64 = line.strip_suffix('\n').unwrap();
+        let b64 = line.strip_suffix("\nSPTPSKex = x25519-mlkem768\n").unwrap();
         // 32 bytes → 43 chars in tinc's no-padding b64.
         assert_eq!(b64.len(), 43);
         // It should round-trip through tinc-b64 decode. (Not standard

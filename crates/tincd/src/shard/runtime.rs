@@ -5,8 +5,6 @@
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 
-use tinc_conf::Config;
-
 use super::TxSnapshot;
 use super::punt::PuntQueue;
 use crate::daemon::{DaemonSettings, RoutingMode};
@@ -33,7 +31,7 @@ use tinc_device::Device;
 
 /// Effective shard count. >1 needs Linux, TUN + `Interface` set,
 /// router mode, and no socket activation; otherwise 1.
-pub(crate) fn resolve(settings: &DaemonSettings, config: &Config) -> usize {
+pub(crate) fn resolve(settings: &DaemonSettings, device_type: &str) -> usize {
     if !cfg!(target_os = "linux") {
         return 1;
     }
@@ -42,14 +40,9 @@ pub(crate) fn resolve(settings: &DaemonSettings, config: &Config) -> usize {
     if n <= 1 {
         return 1;
     }
-    // DeviceType unset defaults to tun.
-    let tun = config
-        .lookup("DeviceType")
-        .next()
-        .is_none_or(|e| e.get_str().eq_ignore_ascii_case("tun"));
     // Socket activation is fine: systemd adopts TCP only, UDP is
     // always bound by tincd with our own sockopts.
-    let ok = tun && settings.routing_mode == RoutingMode::Router;
+    let ok = device_type == "tun" && settings.routing_mode == RoutingMode::Router;
     if !ok {
         if settings.shards.is_some() {
             log::warn!(target: "tincd",

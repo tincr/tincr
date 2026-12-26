@@ -116,7 +116,8 @@ fn tinc_join_consumes_invitation() {
     alice.write_config_multi(&[], &[]);
     alice.start();
     let hosts_alice = alice.confbase.join("hosts/alice");
-    let address = format!("Address = 127.0.0.1 {}\n", alice.port);
+    let kex = "SPTPSKex = x25519-mlkem768\n";
+    let address = format!("Address = 127.0.0.1 {}\n{kex}", alice.port);
     fs::write(&hosts_alice, format!("{padding}{address}")).unwrap();
     let alice_paths = cli_paths(alice.confbase.clone());
     let now = SystemTime::now();
@@ -142,10 +143,12 @@ fn tinc_join_consumes_invitation() {
     let key = fs::metadata(bob.ed25519_private()).unwrap();
     assert_eq!(key.permissions().mode() & 0o777, 0o600);
     // Alice has the key fsck just matched with bob's private one.
+    let hosts_bob = fs::read_to_string(bob.host_file("bob")).unwrap();
     assert_eq!(
         fs::read_to_string(alice.confbase.join("hosts/bob")).unwrap(),
-        fs::read_to_string(bob.host_file("bob")).unwrap()
+        hosts_bob
     );
+    assert!(hosts_bob.contains(kex), "{hosts_bob}");
 
     let err = join(&url, &full(&cli_paths(tmp.path().join("bob2")))).unwrap_err();
     assert_eq!(err.exit_status(), 3, "{err:?}");

@@ -12,7 +12,7 @@ diagnostic commands referenced here.
 | `Decrease in PMTU to X detected` loops | [PMTU oscillation](#pmtu-oscillation) |
 | `Ignoring unauthorized ADD_SUBNET` flood | [StrictSubnets mismatch](#ignoring-unauthorized-add_subnet-floods) |
 | Traffic stuck on TCP relay, never goes UDP | [No direct UDP](#no-direct-udp-stuck-on-tcp) |
-| C tinc peer can't connect | [Legacy protocol](#interop-with-c-tinc-fails) |
+| tinc peer can't connect | [Legacy protocol](#interop-with-tinc-fails) |
 | Wrong relay chosen / detour routing | [Edge weight](#traffic-detours-through-a-slower-relay) |
 | High latency / idle CPU use / suspected daemon bug | [Event-loop strace](#reading-strace-for-event-loop-health) |
 
@@ -155,9 +155,9 @@ asymmetric case there is nothing to fix on the tincd side.
 
 ---
 
-## Interop with C tinc fails
+## Interop with tinc fails
 
-**Symptom** - a C tinc node cannot establish a meta connection.
+**Symptom** - a tinc node cannot establish a meta connection.
 This side logs one of
 
 ```
@@ -169,18 +169,18 @@ Got legacy REQ_KEY from bob (no SPTPS extension)
 and drops the connection.
 
 **Cause** - tincr is **SPTPS-only** (protocol 17.≥2). It does not
-implement the legacy RSA metakey exchange. A C peer built with
+implement the legacy RSA metakey exchange. A tinc peer built with
 `-Dcrypto=nolegacy`, or a 1.1 peer with an `Ed25519PublicKey` in
 its host file and `ExperimentalProtocol` left at its default (yes),
 interoperates fine. A 1.0 peer, or a 1.1 peer with
 `ExperimentalProtocol = no`, does not.
 
 **Confirm** - `tinc -n NET info PEER` on a working neighbour shows
-`Protocol: 17.7` (or ≥ 17.2) for compatible peers. The C peer's
+`Protocol: 17.7` (or ≥ 17.2) for compatible peers. The tinc peer's
 `tinc.conf` must not set `ExperimentalProtocol = no`, and
 `hosts/PEER` here must contain `Ed25519PublicKey = ...`.
 
-**Fix** - on the C peer: ensure tinc 1.1, generate an Ed25519 key
+**Fix** - on the tinc peer: ensure tinc 1.1, generate an Ed25519 key
 (`tinc -n NET generate-ed25519-keys`), distribute the public key,
 remove `ExperimentalProtocol = no` if present.
 
@@ -192,12 +192,12 @@ remove `ExperimentalProtocol = no` if present.
 `nexthop X` where `X` is geographically wrong. RTT to DEST through
 the tunnel is much higher than the direct path.
 
-**Cause** - edge weights are sampled at TCP-connect time. One SYN
-retransmit can pin a weight at ~1000+ on a 15 ms link. tincd
-re-measures via PING/PONG EWMA and re-gossips when the smoothed RTT
-leaves a ±30/50 % band, so this self-heals within a few
-`PingInterval`s - but only once a meta connection to the right
-nexthop exists.
+**Cause** - the first edge weight is measured while connecting. One
+SYN retransmit can push it to ~1000+ on a 15 ms link. tincd then keeps
+measuring the RTT with pings and announces a new weight when the
+average is more than 30 % below or 50 % above the announced one. This
+self-heals within a few `PingInterval`s, but only once a meta
+connection to the right nexthop exists.
 
 **Confirm** -
 

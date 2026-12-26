@@ -101,10 +101,9 @@ impl SptpsAead {
     }
 }
 
-/// Runtime check for the CPU features `ring`'s fast AES-GCM path
-/// needs. `false` means ring will fall back to bitsliced AES + soft
-/// GHASH — still constant-time per ring's docs, but slow enough that
-/// the operator almost certainly wanted ChaCha instead.
+/// Runtime check for the CPU features fast AES-GCM needs. Without them
+/// it is slow enough that the operator almost certainly wanted ChaCha
+/// instead.
 #[must_use]
 pub fn hw_aes_available() -> bool {
     #[cfg(target_arch = "aarch64")]

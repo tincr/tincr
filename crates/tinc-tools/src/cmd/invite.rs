@@ -59,6 +59,7 @@ use qrcode::{EcLevel, QrCode};
 use rand_core::Rng;
 use tinc_conf::{Config, invitations};
 use tinc_crypto::b64;
+use tinc_crypto::hybrid::SptpsKex;
 use tinc_crypto::invite::{COOKIE_LEN, Headers, build_slug, cookie_filename, valid_env_key};
 use tinc_crypto::os_rng;
 use tinc_crypto::sign::SigningKey;
@@ -72,7 +73,7 @@ use super::exchange::get_my_name;
 use super::open_nofollow;
 use super::write_private_key;
 use super::{CmdError, io_err, makedir};
-use std::fmt;
+use std::fmt::{self, Write as _};
 
 /// Invitation expiry: one week (604800s).
 ///
@@ -436,6 +437,10 @@ fn build_invitation_file(
     // the new node needs to match. Everything else is per-node.
     copy_mesh_vars(paths, &mut out)?;
 
+    if own_kex_is_hybrid(paths, myname)? {
+        let _ = writeln!(out, "SPTPSKex = {}", SptpsKex::X25519MlKem768);
+    }
+
     out.push_str(SEPARATOR);
     out.push('\n');
 
@@ -447,6 +452,13 @@ fn build_invitation_file(
     copy_host_replacing_port(&paths.host_file(myname), &address.port, &mut out)?;
 
     Ok(out)
+}
+
+fn own_kex_is_hybrid(paths: &Paths, myname: &str) -> Result<bool, CmdError> {
+    let host = paths.host_file(myname);
+    let cfg = Config::read(&host).map_err(|e| CmdError::BadInput(e.to_string()))?;
+    let kex = cfg.lookup("SPTPSKex").next();
+    Ok(kex.is_some_and(|e| e.get_str().parse() == Ok(SptpsKex::X25519MlKem768)))
 }
 
 /// Copy `Mode` and `Broadcast` from tinc.conf into the invitation.

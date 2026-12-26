@@ -148,9 +148,7 @@ pub(crate) fn warn_aes_no_hw_once() {
         if !hw_aes_available() {
             log::warn!(target: "tincd::keys",
                 "SPTPSCipher = aes-256-gcm but this CPU lacks AES/PMULL \
-                 acceleration; ring will fall back to bitsliced AES \
-                 (slow, and table-based AES on other implementations is \
-                 a cache-timing side-channel risk). Prefer \
+                 acceleration, so encryption will be slow. Prefer \
                  chacha20-poly1305 here.");
         }
     });

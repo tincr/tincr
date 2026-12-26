@@ -13,7 +13,7 @@ statelessly), so the shortcut can never collapse to 1-hop and the
 The question: are there *other* addresses we already know that would
 work, and is the daemon trying them?
 
-## 1. C-parity audit: address sources for outgoing connect
+## 1. tinc-parity audit: address sources for outgoing connect
 
 `tinc-c/src/address_cache.c::get_recent_address` walks **three** tiers:
 
@@ -23,19 +23,19 @@ work, and is the daemon trying them?
 3. `Address =` lines from `hosts/n`, lazily `getaddrinfo`'d, with the
    port defaulting to `lookup_config("Port")` then `655`
 
-### Rust status
+### tincr status
 
-| tier | Rust impl | parity |
+| tier | tincr | parity |
 | ---- | --------- | ------ |
 | 1 | `AddressCache::cached` (text format, `addrcache.rs`) | ✅ |
 | 2 | `AddressCache::known`, populated by `Daemon::setup_outgoing_connection` walking `graph.node_edges(nid) → edge.reverse → edge_addrs[rev]` (`connect.rs:430-451`) | ✅ |
 | 3 | `resolve_config_addrs` → `AddressCache::config` | ⚠️ **gap** |
 
 The gap: `resolve_config_addrs` defaulted a bare `Address = host` to
-port **655**, ignoring `Port =` in the same host file. C consults
+port **655**, ignoring `Port =` in the same host file. tinc consults
 `Port` first (`address_cache.c:165-167`). For a peer that listens on a
-non-default port and lists `Address` without an inline port, the Rust
-daemon dialled the wrong port until edge gossip (tier 2) supplied the
+non-default port and lists `Address` without an inline port, tincr
+dialled the wrong port until edge gossip (tier 2) supplied the
 right one — i.e. cold-start to such a peer was broken.
 
 **Fixed** in this branch (`outgoing.rs::resolve_config_addrs`), with
@@ -43,7 +43,7 @@ unit test `resolve_port_directive_default`.
 
 The tier-2 edge-walk *is* already wired, including for the
 `AutoAction::Connect` arm in `txpath.rs` (it calls
-`setup_outgoing_connection`, which does the walk). So the Rust daemon
+`setup_outgoing_connection`, which does the walk). So tincr
 **does** dial gossiped edge addresses. No further code gap there.
 
 ### Why tier 2 doesn't help blob64 ↔ turingmachine
@@ -153,7 +153,7 @@ of "dst is one filtered hop behind a reachable node".
 ## 4. Recommendation / ship order
 
 1. **Ship now** — `resolve_config_addrs` `Port =` fallback (this
-   branch). Straight C-parity bug; independent of the motivating case.
+   branch). Straight tinc-parity bug; independent of the motivating case.
 
 2. **Ship now, config** — document in `docs/` and the retiolum host
    template that nodes behind ingress filters should set
