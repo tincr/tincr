@@ -1,13 +1,15 @@
-# NixOS module: `services.tincr`
+# NixOS
 
-The flake exports `nixosModules.tincr`, a module that runs the
-whole stack declaratively. It wires tincd as a `Type=notify`
-service with socket activation, hands the interface to
-systemd-networkd (the TUN device is pre-created with
-`TUNSETOWNER=tincr`, so the daemon needs no `CAP_NET_ADMIN`), and
-can hook the in-mesh DNS stub into systemd-resolved.
+The flake provides the NixOS module `services.tincr`.
+It configures your networks and host files,
+runs tincd as an unprivileged user and can set up [DNS for the mesh](#dns).
 
-## Minimal config
+The network interface is managed by systemd-networkd,
+so the module sets `networking.useNetworkd = true` by default.
+This affects all network interfaces of the machine.
+Check your existing network configuration before you deploy.
+
+## Example
 
 ```nix
 {
@@ -18,7 +20,7 @@ can hook the in-mesh DNS stub into systemd-resolved.
       system = "x86_64-linux";
       modules = [
         tincr.nixosModules.tincr
-        {
+        ({ config, ... }: {
           services.tincr.networks.mesh = {
             nodeName = "alpha";
             ed25519PrivateKeyFile = "/var/lib/tincr/mesh/ed25519_key.priv";
@@ -37,85 +39,104 @@ can hook the in-mesh DNS stub into systemd-resolved.
               '';
             };
           };
-        }
+
+          # Optional: the `tinc` command for the administrator
+          environment.systemPackages = [ config.services.tincr.package ];
+        })
       ];
     };
   };
 }
 ```
 
-The Ed25519 key is **stateful**: the module never generates it. You
-must place the key at `ed25519PrivateKeyFile` (mode `0400`, owner
-`tincr`) before the unit starts. To generate one on a fresh host:
+`hosts` contains one entry for each node in the network, including the machine itself.
+
+## Private key
+
+The module does not generate the private key. Create it on the machine as root before you deploy:
 
 ```sh
-install -d -m 0700 -o tincr -g tincr /var/lib/tincr/mesh
-sudo -u tincr tincd -n mesh -K ed25519
+install -d -m 0700 /var/lib/tincr/mesh
+nix shell github:Mic92/tincr#tincd -c \
+  tinc -c /var/lib/tincr/mesh generate-ed25519-keys
+cat /var/lib/tincr/mesh/ed25519_key.pub
 ```
 
-## In-mesh DNS
+The last command prints the `Ed25519PublicKey` line for `hosts`.
 
-Set `dns.enable` and pick an address inside the network's prefix:
+If you use a secrets tool such as sops-nix or agenix,
+set `ed25519PrivateKeyFile` to the path of the decrypted file.
+The file only needs to be readable by root.
+
+## DNS
+
+With `dns.enable`, you can reach other nodes by name, e.g. `beta.mesh`:
 
 ```nix
-services.tincr.networks.mesh = {
-  addresses = [ "10.21.0.1/16" ];
-  dns = {
-    enable = true;
-    suffix = "mesh";
-    address4 = "10.21.0.53";
+services.tincr.networks.mesh.dns = {
+  enable = true;
+  suffix = "mesh";
+  address4 = "10.21.0.53";
+};
+```
+
+`address4` is the address on which tincd answers DNS queries.
+Pick an unused one from the range of your network.
+The module enables systemd-resolved and configures it to send only queries for `*.mesh` to tincd.
+
+See [DNS.md](DNS.md) for the names that can be resolved.
+
+## Multiple networks
+
+Each network needs its own port. The default is 655:
+
+```nix
+services.tincr.networks = {
+  mesh = {
+    listenPort = 655;
+    # ...
+  };
+  staging = {
+    listenPort = 656;
+    # ...
   };
 };
 ```
 
-The module turns on `services.resolved` and routes `*.mesh` queries
-to the daemon over the tunnel. `dig beta.mesh` from any mesh member
-returns beta's tinc IP without `/etc/hosts` plumbing. Background +
-other resolver integrations: [DNS.md](DNS.md).
+The configuration of each network is stored in `/etc/tinc/NETWORK`,
+its service is called `tincr-NETWORK`.
 
-## Multiple networks
+## Inviting other devices
 
-`services.tincr.networks` takes any number of networks. Each
-attribute name becomes a config directory under `/etc/tinc/`.
-`listenPort` defaults to 655, so override it when running more than
-one network:
+Run `tinc invite` as the user `tincr`, for example to add a phone:
 
-```nix
-services.tincr.networks = {
-  mesh    = { listenPort = 655; ed25519PrivateKeyFile = ...; };
-  staging = { listenPort = 656; ed25519PrivateKeyFile = ...; };
-};
+```sh
+sudo -u tincr tinc -n mesh invite phone
 ```
 
-## What the module doesn't do
+`/etc/tinc` is read-only on NixOS.
+When the phone joins, tincd therefore stores its host file in `/var/lib/tincr/mesh/hosts`.
+Files in this directory take precedence over `hosts` in your NixOS configuration.
+If you add the phone to `hosts` later, delete its file there after the deployment.
+Otherwise, later changes to `hosts` have no effect for this node.
 
-Some things stay operator-driven rather than declared: private
-keys, peer invitations (`tinc -n <net> invite`), and joining
-(`tinc -n <net> join <url>`).
+## Joining a network by invitation
 
-To enrol a module-managed host through an invitation without it ever
-writing config, run the join where the secret is kept:
+`tinc join` normally writes a complete configuration.
+On NixOS, the configuration comes from the module, so you only need the key:
 
-```console
-$ tinc join --identity-only=./secrets/web1-tinc.priv <url>
+```sh
+tinc join --identity-only=./secrets/web1-tinc.priv URL
 ```
 
-This registers a new key with the inviting node (whose
-`invitation-accepted` hook can commit `hosts/web1` to the registry)
-and leaves only the private key behind. Encrypt it with sops/agenix,
-set `ed25519PrivateKeyFile` to the decrypted path, deploy. Without
-`=FILE` the PEM goes to stdout, for piping into a secrets tool.
+This registers the new node with the inviting node and saves its private key to the given file.
+You can run it on any machine, for example where you manage your secrets.
+Encrypt the key, deploy it and set `ed25519PrivateKeyFile` to its path.
+Without `=FILE`, the key is printed to stdout, so that you can pipe it into a secrets tool.
 
-Since `hosts/` lives in the store,
-the module sets `HostsOverlayDirectory = /var/lib/tincr/<net>/hosts`:
-nodes that accept an invitation are written there and override the
-deployed copy until removed. Prune entries that match `hosts` after a
-deploy. `/etc/tinc/<net>/invitations` is a symlink into the same
-state directory, so invitations are issued as the service user:
+On the inviting node, an `invitation-accepted` script can add the new host file to your repository automatically.
 
-```console
-$ sudo -u tincr tinc -n mesh invite phone
-```
+## Socket activation
 
-Set `socketActivation = false` to start the daemon at boot
-(`multi-user.target`) instead of on the first inbound connection.
+By default, systemd opens the TCP port and passes it to tincd. The port stays open while tincd restarts.
+Set `socketActivation = false` to let tincd open the port itself. tincd is started at boot in both cases.
