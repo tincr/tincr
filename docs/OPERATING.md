@@ -19,8 +19,8 @@ tincd -n NETNAME -D
 tincd -n NETNAME
 ```
 
-Under systemd use `Type=notify` and run foreground (`-D`); journald
-captures stderr. A sample instanced unit is in
+Under systemd use `Type=notify` and run foreground (`-D`).
+journald captures stderr. A sample instanced unit is in
 [`contrib/tincd@.service`](../contrib/tincd@.service).
 
 ### Socket activation
@@ -31,7 +31,7 @@ own the TCP meta-listener: the daemon adopts the passed fd(s) and
 opens the paired UDP socket on the same address itself (so the
 `.socket` unit needs only `ListenStream=`, no `ListenDatagram=`).
 With socket activation, `BindToAddress`/`ListenAddress`/`Port` in
-`tinc.conf` are ignored — the `.socket` unit is the bind config.
+`tinc.conf` are ignored. The information instead comes from the `.socket` unit.
 
 ## Signals
 
@@ -60,9 +60,6 @@ re-opening:
 - `Port`, `BindToAddress`, `ListenAddress`, `AddressFamily`
 - `Device`, `DeviceType`, `Interface`, `Mode`
 - private key paths, `HostsOverlayDirectory`
-
-The daemon warns when it sees `Port`/`AddressFamily`/`Interface`/
-`HostsOverlayDirectory` changed on reload; for the others, restart.
 
 ## Log files and rotation
 
@@ -127,10 +124,9 @@ tinc -n NET retry               # reconnect now (after resume/NAT change)
 tinc -n NET purge               # forget unreachable nodes
 ```
 
-### Reading `tinc info NODE`
+###  `tinc info NODE`
 
-`tinc -n NET info PEER` prints a fixed-layout block; the interesting
-fields for transport debugging:
+Here are the interesting fields of `tinc -n NET info PEER` for transport debugging:
 
 ```
 Node:         bob
@@ -149,7 +145,8 @@ Edges:        alice hub
 Subnets:      10.0.0.2/32
 ```
 
-`Reachability:` is the first thing to check; it is one of:
+`Reachability:` is the first thing to check.
+The table below explains different states of it:
 
 | value | meaning |
 |---|---|
@@ -161,9 +158,10 @@ Subnets:      10.0.0.2/32
 | `directly with TCP` | direct meta-connection but no working UDP; data tunnels over TCP |
 | `none, forwarded via X` | nexthop is `X`'s TCP socket; should be transient |
 
-`Status:` flags worth knowing: `udp_confirmed` = at least one UDP
-probe reply seen; `validkey` = tunnel SPTPS up; `sptps` = peer
-speaks the SPTPS protocol (always set for tincr peers).
+`Status:` flags worth knowing:
+- `udp_confirmed` = at least one UDP probe reply seen
+- `validkey` = tunnel SPTPS up
+- `sptps` = peer speaks the SPTPS protocol (always true for tincr peers).
 
 ### Understanding `tinc dump nodes`
 
