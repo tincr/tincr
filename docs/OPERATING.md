@@ -165,19 +165,49 @@ Subnets:      10.0.0.2/32
 probe reply seen; `validkey` = tunnel SPTPS up; `sptps` = peer
 speaks the SPTPS protocol (always set for tincr peers).
 
-### Reading `tinc dump nodes`
+### Understanding `tinc dump nodes`
 
-One line per node; the trailing fields are
-`… nexthop VIA via VIA distance N pmtu PMTU (min MIN max MAX) [rtt MS]`.
-During PMTU discovery `min`/`max` converge; `min 0` means no UDP
-reply has ever been received from that node (data will go TCP).
+The command prints one long line per node.
+To debug a single node, `tinc info NODE` is easier to read. `dump nodes` is useful to compare all nodes at once.
+The interesting part is at the end of the line:
 
-### Reading `tinc dump edges`
+```
+bob id 8f3… nexthop hub via bob distance 2 pmtu 1417 (min 1417 max 1417) rx 100 50000 tx 200 100000 rtt 14.327
+```
 
-One line per directed meta-connection with the advertised weight.
-A weight in the hundreds when the real RTT is tens of ms means the
-connect-time sample included a SYN retransmit; it is re-measured
-from PING/PONG and re-gossiped within a few `PingInterval`s.
+| field | meaning |
+|---|---|
+| `nexthop hub` | Traffic that has to go over TCP is sent to `hub` first. |
+| `via bob` | UDP packets are sent to this node. If it is the node itself, UDP does not need a relay. |
+| `distance 2` | Number of connections between this node and `bob`. `1` means that they are directly connected over TCP. |
+| `pmtu 1417` | Largest packet in bytes that fits through the UDP path (path MTU). |
+| `min`, `max` | tincd finds the path MTU by sending test packets of different sizes. The result lies between these two values, and they are equal once it is found. |
+| `rx`, `tx` | Packets and bytes received from and sent to the node. |
+| `rtt 14.327` | Round-trip time over UDP in milliseconds. Missing if it has not been measured. |
+
+`min 0` means that UDP to this node is currently not confirmed to work, so traffic goes over TCP.
+This is normal for nodes without recent traffic, because tincd only tests the path when it is used.
+If it stays at 0 while you send traffic, UDP is probably blocked (see [Troubleshooting](TROUBLESHOOTING.md#no-direct-udp-stuck-on-tcp)).
+
+### Understanding `tinc dump edges`
+
+An edge is a direct TCP connection between two nodes. The command prints two lines per connection, one for each direction:
+
+```
+alice to bob at 203.0.113.7 port 655 local 192.168.1.5 port 655 options 700000c weight 14
+```
+
+| field | meaning |
+|---|---|
+| `alice to bob` | `alice` announces that it is connected to `bob`. |
+| `at 203.0.113.7 port 655` | Address of `bob` as seen by `alice`, with the port that `bob` uses for UDP. |
+| `local 192.168.1.5 port 655` | Address of `alice` in its own network, with its UDP port. Nodes in the same network can use it to connect directly. |
+| `options` | Connection settings as a hexadecimal number. Rarely needed. |
+| `weight 14` | Latency of the connection in milliseconds, unless `Weight` is set in the config. If several paths have the same number of hops, tincd prefers the one with the lowest total weight. |
+
+The first weight is measured while connecting and can be far too high if a packet gets lost at that moment.
+tincd corrects this by itself after a few pings.
+If a weight stays wrong, see [Troubleshooting](TROUBLESHOOTING.md#traffic-detours-through-a-slower-relay).
 
 ## Post-quantum key exchange
 
