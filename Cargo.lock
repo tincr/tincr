@@ -1523,7 +1523,7 @@ dependencies = [
 
 [[package]]
 name = "tinc-tools"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom",
@@ -1547,7 +1547,7 @@ dependencies = [
 
 [[package]]
 name = "tincd"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "bitflags",
  "env_logger",
