@@ -8,3 +8,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+  # fenix, for the Android builds
+  - package-ecosystem: "nix"
+    directory: "/nix/android"
+    schedule:
+      interval: "weekly"

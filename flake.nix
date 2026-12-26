@@ -4,10 +4,6 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     crane.url = "github:ipetkov/crane";
-    fenix = {
-      url = "github:nix-community/fenix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -15,7 +11,6 @@
       self,
       nixpkgs,
       crane,
-      fenix,
     }:
     let
       systems = [
@@ -34,6 +29,21 @@
             allowUnfree = true;
             android_sdk.accept_license = true;
           };
+        };
+      # Not a flake input, users of tincr need none of it.
+      # Update with: nix flake update --flake ./nix/android
+      fenixFor =
+        system:
+        let
+          inherit ((nixpkgs.lib.importJSON ./nix/android/flake.lock).nodes.fenix) locked;
+          src = fetchTarball {
+            url = "https://github.com/${locked.owner}/${locked.repo}/archive/${locked.rev}.tar.gz";
+            sha256 = locked.narHash;
+          };
+        in
+        import src {
+          inherit system;
+          pkgs = nixpkgs.legacyPackages.${system};
         };
       treefmt = eachSystem (_: pkgs: pkgs.treefmt.withConfig ./nix/treefmt.nix);
     in
@@ -61,7 +71,7 @@
             in
             pkgs'.callPackage ./nix/tincd-android.nix {
               craneLib = crane.mkLib pkgs';
-              fenix = fenix.packages.${system};
+              fenix = fenixFor system;
             };
           tincd-android-x86_64 = self.packages.${system}.tincd-android.override {
             target = "x86_64-linux-android";
@@ -83,7 +93,7 @@
         }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
           android = (androidPkgsFor system).callPackage ./nix/devshell-android.nix {
-            fenix = fenix.packages.${system};
+            fenix = fenixFor system;
           };
         }
       );
