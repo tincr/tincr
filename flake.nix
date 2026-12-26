@@ -20,6 +20,17 @@
         "riscv64-linux"
       ];
       eachSystem = f: nixpkgs.lib.genAttrs systems (system: f system nixpkgs.legacyPackages.${system});
+      # Subsets of `systems`, for outputs that only some systems have.
+      # The Android app is built on x86_64-linux only.
+      androidSystems = [ "x86_64-linux" ];
+      # The architectures that Home Assistant supports.
+      homeAssistantSystems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
+      # `// onlyOn subset system { ... }` adds the attributes on the
+      # systems of `subset`.
+      onlyOn = subset: system: nixpkgs.lib.optionalAttrs (builtins.elem system subset);
       # androidenv needs the unfree SDK license accepted.
       androidPkgsFor =
         system:
@@ -64,19 +75,16 @@
           # Pre-Haswell x86_64 (no AVX2). See baselineCpu in tincd.nix.
           tincd-compat = self.packages.${system}.tincd.override { baselineCpu = true; };
         }
-        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux" || system == "aarch64-linux") {
+        // onlyOn homeAssistantSystems system {
           # Image of the Home Assistant app in homeassistant/tincr. Such
           # devices include Atom boxes, so x86_64 gets the build without
           # the AVX2 floor.
           ha-app-image = pkgs.callPackage ./nix/ha-app.nix {
             tincd =
-              if system == "x86_64-linux" then
-                self.packages.${system}.tincd-compat
-              else
-                self.packages.${system}.tincd;
+              self.packages.${system}.${if pkgs.stdenv.hostPlatform.isx86_64 then "tincd-compat" else "tincd"};
           };
         }
-        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        // onlyOn androidSystems system {
           tincd-android =
             let
               pkgs' = androidPkgsFor system;
@@ -103,7 +111,7 @@
           };
           fuzz = pkgs.callPackage ./nix/fuzz-shell.nix { };
         }
-        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        // onlyOn androidSystems system {
           android = (androidPkgsFor system).callPackage ./nix/devshell-android.nix {
             fenix = fenixFor system;
           };
@@ -122,7 +130,7 @@
           tincd-test = tincd.tests;
           clippy = tincd.clippy;
         }
-        // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        // onlyOn androidSystems system {
           inherit (self.packages.${system})
             tincd-android
             tincd-android-x86_64
@@ -148,7 +156,7 @@
             tincrModule = self.nixosModules.tincr;
           };
         }
-        // pkgs.lib.optionalAttrs (system == "x86_64-linux" || system == "aarch64-linux") {
+        // onlyOn homeAssistantSystems system {
           nixos-ha-app = pkgs.callPackage ./nix/nixos-test-ha-app.nix {
             inherit tincd;
             image = self.packages.${system}.ha-app-image;
@@ -180,10 +188,7 @@
                 };
                 ha-app-publish = pkgs.callPackage ./nix/ha-app-publish {
                   inherit mkEffect tag;
-                  images = [
-                    self.packages.x86_64-linux.ha-app-image
-                    self.packages.aarch64-linux.ha-app-image
-                  ];
+                  images = map (system: self.packages.${system}.ha-app-image) homeAssistantSystems;
                 };
               };
         };
