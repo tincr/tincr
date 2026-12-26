@@ -414,8 +414,7 @@ Key-exchange mode for SPTPS sessions with this node.
 .Sy x25519-mlkem768
 adds an ML-KEM-768 encapsulation alongside the X25519 ECDH for
 post-quantum ("harvest now, decrypt later") resistance.
-Used on a link only if both nodes' host files ask for it (or, without a
-host-file value, tinc.conf does); otherwise the link uses
+Used on a link only if both nodes' host files ask for it; otherwise the link uses
 .Sy x25519 .
 The default is wire-identical to tinc.
 .El

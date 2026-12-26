@@ -18,6 +18,27 @@ All traffic between nodes is encrypted and authenticated with SPTPS, tinc's own 
 
 This also holds for traffic that is relayed through other nodes: a relay forwards packets without being able to decrypt them.
 
+## Post-quantum key exchange
+
+An attacker can record encrypted traffic today and decrypt it once quantum computers are able to break X25519.
+With `SPTPSKex = x25519-mlkem768`, tincr combines X25519 with ML-KEM-768, which is designed to resist quantum computers.
+An attacker would have to break both to read the recorded traffic.
+
+To enable it for a node, add this line to its host file and copy the file to all other nodes:
+
+```conf
+# hosts/NAME
+SPTPSKex = x25519-mlkem768
+```
+
+Two nodes use it with each other if both of their host files contain this line. Otherwise they use X25519, which is also the case for connections to tinc nodes.
+
+Both nodes decide this from their own copies of the two host files.
+**If the copies differ, the nodes cannot connect** and log `BadKex`. The setting is therefore ignored in `tinc.conf`, which other nodes cannot see.
+
+It adds about 2.3 KB to each handshake and does not affect throughput.
+Joining a network with an invitation always uses X25519. The invitation contains no private keys, but an attacker who records it could later read the configuration that is sent to the new node.
+
 ## What a malicious member can do
 
 **By default, every member of the mesh is trusted to make routing decisions for the entire mesh.**

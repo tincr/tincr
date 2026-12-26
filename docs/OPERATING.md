@@ -207,23 +207,6 @@ The first weight is measured while connecting and can be far too high if a packe
 tincd corrects this by itself after a few pings.
 If a weight stays wrong, see [Troubleshooting](TROUBLESHOOTING.md#traffic-detours-through-a-slower-relay).
 
-## Post-quantum key exchange
-
-Opt-in via `SPTPSKex = x25519-mlkem768` in `hosts/NODE`. The hybrid
-exchange is used on a link only if **both** nodes ask for it, judged
-from the two host files each end reads. A `tinc.conf` value is ignored
-with a warning, because the peer cannot see it. Otherwise the link
-falls back to `x25519`, so a half-rolled-out mesh or a tinc peer
-just gets the classic exchange. Both ends must run a tincr that
-implements this rule; older builds read only the peer's file and fail
-with `BadKex` against a node that advertises the key. Default
-(`x25519`) is byte-identical to tinc on the wire.
-
-Cost: ~2.3 KB extra per handshake (1184 B encapsulation key +
-1088 B ciphertext), sub-millisecond CPU. No
-steady-state overhead. The invitation handshake is always classical
-(the joiner has no host file yet).
-
 ## Metrics / observability
 
 No Prometheus endpoint; scrape the control socket. `dump nodes`

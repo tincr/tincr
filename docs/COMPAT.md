@@ -104,7 +104,7 @@ participate.
 - **`SPTPSKex` host key.** `x25519-mlkem768` adds an ML-KEM-768
   encapsulation to the SPTPS key exchange for post-quantum forward
   secrecy. Used only if both ends' host files ask for it. See
-  [OPERATING.md](OPERATING.md#post-quantum-key-exchange).
+  [SECURITY.md](SECURITY.md#post-quantum-key-exchange).
 
 ## Changed behaviour
 
