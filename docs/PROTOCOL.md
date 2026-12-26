@@ -2,7 +2,7 @@
 
 *TL;DR: it's the tinc 1.1 protocol. SPTPS for the crypto, a
 line-oriented ASCII control channel for gossip, a thin relay prefix
-on UDP for data. tincr's additions are either trailing tokens that C
+on UDP for data. tincr's additions are either trailing tokens that
 tinc already ignores, or fully out of band.*
 
 If you've read `tinc-c/src/protocol*.c` this document won't teach you
@@ -99,7 +99,7 @@ authentication error — no record key is ever derived, so misconfigured
 peers can't silently corrupt data.
 
 With the default `chacha20-poly1305` the label suffix is empty and the
-wire is byte-identical to C tinc 1.1, which ignores unknown host-file
+wire is byte-identical to tinc 1.1, which ignores unknown host-file
 keys. AES-256-GCM keeps the 64-byte PRF key blob (first 32 bytes feed
 AES-256), the 16-byte tag, and maps the 32-bit record seqno onto the
 96-bit GCM nonce as `0⁸ ‖ seqno_be⁴`, so record framing is unchanged
@@ -153,7 +153,7 @@ This adds one record per direction (one extra `ANS_KEY` round-trip
 for the per-tunnel handshake) and applies to the initial handshake
 only — rekey SIG records are already AEAD-protected under the old
 key. The classical `x25519` path is unchanged and remains
-byte-identical to C tinc.
+byte-identical to tinc.
 
 > The KDF binding and confirmation round were added after the initial
 > hybrid commit; tincr builds between `8de95be4` and this change are
@@ -163,7 +163,7 @@ byte-identical to C tinc.
 **Label discriminator.** Both `SPTPSKex` and `SPTPSCipher` are mixed
 into the KDF/SIG label as a two-byte suffix `[kex_byte, cipher_byte]`,
 appended **only when at least one byte is non-zero** so that the
-default configuration remains byte-identical to C tinc on the wire.
+default configuration remains byte-identical to tinc on the wire.
 `kex_byte` is 0 for `x25519`, 1 for `x25519-mlkem768`; `cipher_byte`
 is 0 for `chacha20-poly1305`, 1 for `aes-256-gcm`. The two knobs are
 independent and may be combined.
@@ -173,7 +173,7 @@ files it reads (hybrid only if both ask for it), so synced host files
 give the same answer on both sides. A mismatch, e.g. from out-of-sync
 host files or an older build, fails at `BadKex` (wrong KEX body length)
 or, if a future change made the length check lenient, at `BadSig` (the
-label suffix desyncs the transcript). C tinc silently ignores unknown
+label suffix desyncs the transcript). tinc silently ignores unknown
 host-file keys, so it always gets the classic exchange.
 
 The handshake runs over the TCP meta-connection (and the
@@ -252,7 +252,7 @@ the entire extension mechanism. tincr uses it in three places —
   pinning the weight at whatever the TCP handshake happened to
   measure;
 
-— and a C tinc node parses the part it understands and ignores the
+— and a tinc node parses the part it understands and ignores the
 rest. No version negotiation and no flag day.
 
 A separate `ID`-line form, with a hash in place of the name, drives
@@ -270,7 +270,7 @@ key in the invitation, and the join fails if that key has changed since.
 A node that holds doorbells for sleeping `OnDemand` nodes sets option
 bit `0x00800000` in its `ACK`, and a sleeper sends `DORMANT` only to
 such a node. The bit stays on a connection and its edge only when both
-ends set it, because C tinc copies a peer's options into its own edge.
+ends set it, because tinc copies a peer's options into its own edge.
 
 | Message               | Direction       | Purpose                                              |
 | --------------------- | --------------- | ---------------------------------------------------- |

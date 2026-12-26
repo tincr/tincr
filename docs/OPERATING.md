@@ -185,11 +185,11 @@ Opt-in via `SPTPSKex = x25519-mlkem768` in `hosts/NODE`. The hybrid
 exchange is used on a link only if **both** nodes ask for it, judged
 from the two host files each end reads. A `tinc.conf` value is ignored
 with a warning, because the peer cannot see it. Otherwise the link
-falls back to `x25519`, so a half-rolled-out mesh or a C tinc peer
+falls back to `x25519`, so a half-rolled-out mesh or a tinc peer
 just gets the classic exchange. Both ends must run a tincr that
 implements this rule; older builds read only the peer's file and fail
 with `BadKex` against a node that advertises the key. Default
-(`x25519`) is byte-identical to C tinc on the wire.
+(`x25519`) is byte-identical to tinc on the wire.
 
 Cost: ~2.3 KB extra per handshake (1184 B encapsulation key +
 1088 B ciphertext), sub-millisecond CPU. No
@@ -313,7 +313,7 @@ A `tinc.conf` value is ignored with a warning, because the peer cannot
 see it.
 
 AES-GCM is used on an edge only if both nodes ask for it; otherwise
-the edge uses `chacha20-poly1305`. C tinc 1.1 ignores the key and
+the edge uses `chacha20-poly1305`. tinc 1.1 ignores the key and
 always behaves as `chacha20-poly1305`.
 
 If `aes-256-gcm` is configured on a CPU without the AES/PMULL
@@ -323,8 +323,8 @@ without them. Use the default there.
 ## Benchmarks
 
 The `throughput` bench measures end-to-end iperf3 over a real TUN
-path between two daemons (Rust↔Rust, C↔C, Rust↔C) and reports the
-Rust/C ratio. Absolute Mbps is machine-local; the ratio is what you
+path between two daemons (tincr↔tincr, tinc↔tinc, tincr↔tinc) and reports the
+tincr/tinc ratio. Absolute Mbps is machine-local; the ratio is what you
 compare across commits.
 
 **Linux** (unprivileged, via bwrap+netns):

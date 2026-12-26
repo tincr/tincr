@@ -1,6 +1,6 @@
 # Compatibility with tinc 1.1
 
-This page covers what an operator running a mixed C/Rust mesh, or
+This page covers what an operator running a mixed tinc/tincr mesh, or
 migrating from one to the other, needs to know. Internal
 implementation differences that don't change observable behaviour
 are out of scope. See [ARCHITECTURE.md](ARCHITECTURE.md) for those.
@@ -9,7 +9,7 @@ are out of scope. See [ARCHITECTURE.md](ARCHITECTURE.md) for those.
 
 tincr speaks meta-protocol 17.7 with SPTPS, i.e. what tinc 1.1
 calls `ExperimentalProtocol = yes` (the default in every 1.1pre
-release). A mesh can mix C and Rust nodes freely.
+release). A mesh can mix tinc and tincr nodes freely.
 
 It does **not** speak the legacy RSA/CBC protocol. That means:
 
@@ -19,34 +19,34 @@ It does **not** speak the legacy RSA/CBC protocol. That means:
   connect.
 
 Before introducing a tincr node, make sure every peer it will talk
-to has an Ed25519 key (`tinc generate-ed25519-keys` on the C side)
+to has an Ed25519 key (`tinc generate-ed25519-keys` on the tinc side)
 and that the corresponding `Ed25519PublicKey` line is present in its
 host file here.
 
-A C node in the mesh ignores every tincr protocol extension. They are
+A tinc node in the mesh ignores every tincr protocol extension. They are
 optional trailing fields, happen out of band, or are only sent between
 tincr nodes, like the doorbell (below).
 
-### Assigned beyond C tinc
+### Assigned beyond tinc
 
 These clash if upstream ever assigns them.
 
 | What              | Value                        | Meaning                                               |
 | ----------------- | ---------------------------- | ----------------------------------------------------- |
-| `ACK` option bit  | `0x00800000`                 | Holds doorbells of sleeping `OnDemand` nodes. Set by tincr nodes in router mode that forward packets and are not `OnDemand` themselves. C keeps it on the edge it gossips and ignores it otherwise. |
-| Request numbers   | 66, 67, 68                   | `DORMANT`, `WAKE`, `AWAKE`. `DORMANT` is sent only to peers with the bit, `WAKE` only to its sender. C's `LAST` is 24, the punch `REQ_KEY` sub-types use 64 and 65. |
+| `ACK` option bit  | `0x00800000`                 | Holds doorbells of sleeping `OnDemand` nodes. Set by tincr nodes in router mode that forward packets and are not `OnDemand` themselves. tinc keeps it on the edge it gossips and ignores it otherwise. |
+| Request numbers   | 66, 67, 68                   | `DORMANT`, `WAKE`, `AWAKE`. `DORMANT` is sent only to peers with the bit, `WAKE` only to its sender. tinc's `LAST` is 24, the punch `REQ_KEY` sub-types use 64 and 65. |
 | Connection status | bit 20 of `dump connections` | The connection is a held doorbell.                    |
-| Control request   | 18                           | `REQ_KEEPALIVE`: check the doorbell now, answered `18 18 SECONDS` with the time until the next check, `-1` without `OnDemand`. C does not know the request and answers `18 -1`. |
-| `REQ_RETRY`       | optional argument            | Opaque id of the network the device is on now. C ignores it. |
+| Control request   | 18                           | `REQ_KEEPALIVE`: check the doorbell now, answered `18 18 SECONDS` with the time until the next check, `-1` without `OnDemand`. tinc does not know the request and answers `18 -1`. |
+| `REQ_RETRY`       | optional argument            | Opaque id of the network the device is on now. tinc ignores it. |
 
 ## Dropped
 
 - **Legacy crypto.** No RSA meta-key exchange, no Blowfish/AES-CBC,
   no configurable `Cipher`/`Digest`/`MACLength`. These keys are
   recognised and warned about, then ignored. Delete them.
-- **`--bypass-security`.** The C debug flag that skipped signature
+- **`--bypass-security`.** The tinc debug flag that skipped signature
   checks is not ported.
-- **Choice of crypto library.** C tinc can be built with OpenSSL or
+- **Choice of crypto library.** tinc can be built with OpenSSL or
   libgcrypt. tincr always uses OpenSSL for packet encryption and Rust
   libraries for key exchange and signatures.
 - **TAP on macOS.** macOS builds are utun (L3) only, so
@@ -54,15 +54,15 @@ These clash if upstream ever assigns them.
 
 ## Added
 
-These have no equivalent in C tinc. All are off-mesh or
-backwards-compatible on the wire. A C node simply doesn't
+These have no equivalent in tinc. All are off-mesh or
+backwards-compatible on the wire. A tinc node simply doesn't
 participate.
 
 - **`OnDemand` and its doorbell.** A node with `OnDemand = yes` sleeps
   while it is idle and keeps one dormant meta connection, its
   doorbell. A tincr node in router mode holds it, stands in for the
   sleeper's subnets at weight + 1000, holds directed unicast for it and
-  wakes it. See [design/ondemand.md](design/ondemand.md). C nodes are
+  wakes it. See [design/ondemand.md](design/ondemand.md). tinc nodes are
   never asked to hold a doorbell. They route to the stand-in like to
   any other subnet owner.
 - **IPv6 firewall pinhole.** Port mapping speaks PCP in addition to
@@ -92,13 +92,13 @@ participate.
 - **`tinc invite [-e KEY=VAL] [--replace] NODE`.** `--replace` re-keys
   an existing node through an invitation (new phone, lost key). `-e`
   passes values to both invitation scripts. Both are stored as `#`
-  header lines before `Name =` which tincd strips before sending. A C
-  tincd serving such a file refuses the join, so mixed setups fail
+  header lines before `Name =` which tincd strips before sending. A
+  tinc node serving such a file refuses the join, so mixed setups fail
   safe.
 - **`SPTPSCipher` host key.** Selects AES-256-GCM instead of
   ChaCha20-Poly1305 for the SPTPS record AEAD on a per-edge basis.
   On AES-NI/PMULL hardware this roughly doubles tunnel throughput.
-  Used only if both ends' host files ask for it, so C↔Rust edges
+  Used only if both ends' host files ask for it, so tinc↔tincr edges
   stay on the default. See
   [OPERATING.md](OPERATING.md#sptpscipher--aes-256-gcm-opt-in).
 - **`SPTPSKex` host key.** `x25519-mlkem768` adds an ML-KEM-768
@@ -118,37 +118,37 @@ Things that work in both daemons but not identically.
   meaningfully, instead of being fixed at connect time. Gossip
   volume stays bounded (at most one update per edge per few ping
   intervals), but packet captures will show `ADD_EDGE` lines during
-  steady state that C tinc would not send. The payoff is that route
+  steady state that tinc would not send. The payoff is that route
   selection tracks real latency instead of whatever the TCP
   handshake happened to measure.
 - **AutoConnect is less eager to drop.** A meta-connection that is
   currently the next hop for active traffic is never reaped by the
   "more than 3 connections" rule, and connections opened as a
   shortcut to a hot relay target are held for a grace period.
-- **Binary `SPTPS_PACKET` is relayed without a relay key.** C only
+- **Binary `SPTPS_PACKET` is relayed without a relay key.** tinc only
   relays when it holds a key with the destination, which a TCPOnly
   neighbour never gets, so spokes of an all-TCP hub could not talk.
 - **`StrictSubnets` reload is incomplete.** Authorised subnets are
   loaded at startup, but SIGHUP does not yet re-diff `hosts/*` and
-  broadcast the deltas the way C does. Restart the daemon after
+  broadcast the deltas the way tinc does. Restart the daemon after
   editing host files under `StrictSubnets = yes`.
-- **Unknown or restart-only config keys are warned about.** C
+- **Unknown or restart-only config keys are warned about.** tinc
   ignores them silently. tincr logs a warning at startup, and on
   SIGHUP logs which changed keys need a restart to take effect.
-- **Hook scripts don't see systemd's per-process variables.** As in C
+- **Hook scripts don't see systemd's per-process variables.** As in tinc
   they inherit the daemon's environment plus `NETNAME`/`NAME`/`DEVICE`/
   `INTERFACE`/`DEBUG`, but `NOTIFY_SOCKET`, `LISTEN_*` and `WATCHDOG_*`
   are removed. Per-event hooks (`host-up`, `subnet-up`, …) are spawned without
   waiting. Only `tinc-up`/`tinc-down` block.
-- **An interrupted join does not use up the invitation.** C uses it up
+- **An interrupted join does not use up the invitation.** tinc uses it up
   when it sends the config. tincr ties it to the first device that
   fetches it, which can start over until `InvitationExpire`. This needs
-  tincr on both ends. C treats started invitations as used up.
-- **A failing `invitation-created` hook aborts `tinc invite`.** C
+  tincr on both ends. tinc treats started invitations as used up.
+- **A failing `invitation-created` hook aborts `tinc invite`.** tinc
   ignores the exit status. tincr removes the invitation file and
   prints no URL, so a hook that allocates addresses or registers the
   node can veto a half-provisioned invitation. Lines the hook appends
-  to `INVITATION_FILE` are moved into the invitee's chunk. In C they
+  to `INVITATION_FILE` are moved into the invitee's chunk. In tinc they
   end up in the inviter's host file entry and `join` ignores them.
 - **Privilege drop is stricter.** All three uids/gids are set and
   verified, `no_new_privs` is always enabled, and failure to drop is
@@ -156,25 +156,25 @@ Things that work in both daemons but not identically.
 - **`LocalDiscovery` defaults to `yes`**, matching current upstream
   git but not every 1.1pre tarball.
 - **Config files may carry a UTF-8 BOM.** Notepad-saved files work,
-  whereas C tinc glues the BOM onto the first key. Non-UTF-8 bytes
-  (e.g. a Latin-1 comment) are tolerated like C's `fgets`, but any
+  whereas tinc glues the BOM onto the first key. Non-UTF-8 bytes
+  (e.g. a Latin-1 comment) are tolerated like tinc's `fgets`, but any
   such byte
   in a key or value is replaced with U+FFFD rather than passed
   through verbatim.
 - **Learned UDP addresses don't displace a working one.** An address
   from ANS_KEY, REQ_KEY, UDP_INFO or the graph is ignored while the
-  current one is confirmed or was seen in authenticated traffic. C
+  current one is confirmed or was seen in authenticated traffic. tinc
   switches to it and restarts PMTU discovery.
 - **`PMTUDiscovery` is honoured, also per host.** With `= no`, a
   confirmed path carries frames up to `PMTU` (or the link MTU) without
-  probing. C still sends data over TCP until probing succeeds.
-- **`ClampMSS` finds the MSS option anywhere.** C only clamps it when
+  probing. tinc still sends data over TCP until probing succeeds.
+- **`ClampMSS` finds the MSS option anywhere.** tinc only clamps it when
   it is the first TCP option or follows another 4-byte option.
-- **Meta requests are capped at 2176 bytes on receive.** C bounds what
+- **Meta requests are capped at 2176 bytes on receive.** tinc bounds what
   it sends but accepts longer SPTPS records and forwards them verbatim;
   tincr drops the sending connection instead.
 - **Oversized TUN reads are dropped.** With the interface MTU raised
-  above tinc's, C forwards the packet truncated to its MTU; tincr
+  above the tunnel's, tinc forwards the packet truncated to its MTU; tincr
   drops it.
 
 ## Config key summary
@@ -184,7 +184,7 @@ Things that work in both daemons but not identically.
 | `ExperimentalProtocol`                    | Effectively forced `yes`.             |
 | `Cipher`, `Digest`, `MACLength`           | Warned, ignored.                      |
 | `PrivateKey`, `PrivateKeyFile`, `PublicKey` (RSA) | Warned, ignored. Use the Ed25519 equivalents. |
-| `UPnP`                                    | Same values as C; also drives PCP.    |
+| `UPnP`                                    | Same values as tinc; also drives PCP.    |
 | `Sandbox`                                 | New (`off`/`normal`/`high`).          |
 | `LogLevel`                                | New.                                  |
 | `HostsOverlayDirectory`                   | New.                                  |

@@ -7,7 +7,7 @@ worker. The wire protocol is tinc 1.1's, unchanged.*
 
 Same protocol as tinc 1.1, different engine room. For the wire
 format see [PROTOCOL.md](PROTOCOL.md); for what changes when
-migrating from C tinc, [COMPAT.md](COMPAT.md).
+migrating from tinc, [COMPAT.md](COMPAT.md).
 
 ```mermaid
 flowchart LR
@@ -241,7 +241,7 @@ restructuring, and until someone needs more than ~5 Gbps through a
 single node it hasn't been the most useful thing to finish.
 
 There are two known places the main thread can still stall, both
-inherited from the C design and both off the per-packet path: DNS
+inherited from tinc's design and both off the per-packet path: DNS
 resolution when dialling a peer by hostname, and the synchronous
 `tinc-up`/`tinc-down` scripts at start/stop. Per-event hooks
 (`host-up`, `subnet-up`, …) are already fork-and-forget. We'd like to
@@ -264,6 +264,6 @@ For orientation, not memorisation:
 | `tincd`       | The daemon: ties the above into the two planes.                            |
 | `tincd-bpf`   | Kernel-side flow steering for the multi-queue mode.                        |
 | `tinc-tools`  | `tinc` CLI, run by the `tincd` binary, and `tinc-auth`.                    |
-| `tinc-ffi`    | Test-only: builds the C SPTPS as a differential oracle.                    |
+| `tinc-ffi`    | Test-only: builds tinc's SPTPS as a differential oracle.                    |
 
 Deep-dive design notes live under [`docs/design/`](design/).

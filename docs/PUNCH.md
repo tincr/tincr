@@ -112,7 +112,7 @@ range.
 
 ## Compatibility
 
-- Legacy C peers: `req_key_ext_h` ignores unknown reqnos. C relays
+- Legacy tinc peers: `req_key_ext_h` ignores unknown reqnos. tinc relays
   forward verbatim. Mixed meshes are safe.
-- reqno 64/65: well above C's `LAST = 24` guard so future upstream
+- reqno 64/65: well above tinc's `LAST = 24` guard so future upstream
   growth won't collide.
