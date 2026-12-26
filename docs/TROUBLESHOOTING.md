@@ -192,12 +192,12 @@ remove `ExperimentalProtocol = no` if present.
 `nexthop X` where `X` is geographically wrong. RTT to DEST through
 the tunnel is much higher than the direct path.
 
-**Cause** - edge weights are sampled at TCP-connect time. One SYN
-retransmit can pin a weight at ~1000+ on a 15 ms link. tincd
-re-measures via PING/PONG EWMA and re-gossips when the smoothed RTT
-leaves a ±30/50 % band, so this self-heals within a few
-`PingInterval`s - but only once a meta connection to the right
-nexthop exists.
+**Cause** - the first edge weight is measured while connecting. One
+SYN retransmit can push it to ~1000+ on a 15 ms link. tincd then keeps
+measuring the RTT with pings and announces a new weight when the
+average is more than 30 % below or 50 % above the announced one. This
+self-heals within a few `PingInterval`s, but only once a meta
+connection to the right nexthop exists.
 
 **Confirm** -
 

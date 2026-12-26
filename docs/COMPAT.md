@@ -46,8 +46,9 @@ These clash if upstream ever assigns them.
   recognised and warned about, then ignored. Delete them.
 - **`--bypass-security`.** The C debug flag that skipped signature
   checks is not ported.
-- **OpenSSL/libgcrypt.** There is one built-in crypto stack, with
-  nothing to link against or choose at build time.
+- **Choice of crypto library.** C tinc can be built with OpenSSL or
+  libgcrypt. tincr always uses OpenSSL for packet encryption and Rust
+  libraries for key exchange and signatures.
 - **TAP on macOS.** macOS builds are utun (L3) only, so
   `Mode = switch`/`hub` is Linux/BSD only.
 

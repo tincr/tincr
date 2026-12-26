@@ -317,10 +317,8 @@ the edge uses `chacha20-poly1305`. C tinc 1.1 ignores the key and
 always behaves as `chacha20-poly1305`.
 
 If `aes-256-gcm` is configured on a CPU without the AES/PMULL
-extensions, tincr logs a one-time warning at startup: ring's
-bitsliced fallback is constant-time but slow, and on other
-implementations table-based AES is a cache-timing side-channel risk.
-Use the default there.
+extensions, tincr logs a one-time warning, because AES is slow
+without them. Use the default there.
 
 ## Benchmarks
 
