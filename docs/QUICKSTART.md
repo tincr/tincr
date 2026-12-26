@@ -18,16 +18,13 @@ them from a root shell.
 
 ```sh
 tinc -n myvpn init alpha
-tinc -n myvpn add DeviceType tun
 tinc -n myvpn add Interface myvpn
 tinc -n myvpn add Subnet 10.20.0.1
 tinc -n myvpn add Address 203.0.113.10     # alpha's reachable address
 ```
 
-> `DeviceType` is required: tincr defaults to a **dummy** device (so
-> tests can run unprivileged). Without it the daemon starts and peers
-> connect, but no packets flow. `Interface = myvpn` pins the kernel
-> interface name. Without it you get `tun0`/`tun1`/….
+> `Interface = myvpn` pins the kernel interface name. Without it you get
+> `tun0`/`tun1`/….
 
 `init` wrote a stub `tinc-up` script. Edit it so it brings the
 interface up:
@@ -50,7 +47,6 @@ TUN device.
 
 ```sh
 tinc -n myvpn init beta
-tinc -n myvpn add DeviceType tun
 tinc -n myvpn add Interface myvpn
 tinc -n myvpn add Subnet 10.20.0.2
 tinc -n myvpn add ConnectTo alpha

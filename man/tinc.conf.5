@@ -94,7 +94,22 @@ TUN/TAP device node (default
 .Pa /dev/net/tun
 on Linux).
 .It Va DeviceType Li = tun | tap | dummy | fd
-Override device-type autodetection.
+The type of the virtual network device.
+By default it follows
+.Va Mode :
+.Sy tun
+for
+.Sy router ,
+.Sy tap
+for
+.Sy switch
+and
+.Sy hub .
+.Sy dummy
+opens no device, for nodes that only relay traffic of others.
+.Sy fd
+takes an open device from
+.Va Device .
 .It Va Interface Li = Ar NAME
 Network interface name to assign to the device.
 .It Va DeviceStandby Li = yes | no Pq no

@@ -40,13 +40,11 @@ let
           };
         };
 
-        # DeviceType=tun: our autodetect-from-Mode isn't ported yet.
         # DNSAddress/DNSSuffix: alpha only, our build only — the C
         # tincd silently ignores unknown keys (they sit unread in
         # the config tree), but when crossimpl swaps beta to C, we
         # don't want to be probing whether that's still true.
         settings = {
-          DeviceType = "tun";
           ConnectTo = peer;
         }
         // lib.optionalAttrs (self == "alpha" && !crossimpl) {
