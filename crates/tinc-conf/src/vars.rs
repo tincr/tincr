@@ -289,9 +289,8 @@ pub static VARS: &[Var] = &[
     v("SPTPSCipher", S.union(H)),
     // SPTPSKex: SERVER (tinc.conf default) | HOST (per-peer override).
     // Not SAFE: an inviter that could set this could force `x25519`
-    // and strip the PQ leg — a downgrade. Both ends must agree out of
-    // band; that's an operator decision, not something an untrusted
-    // invitation gets to make.
+    // and strip the PQ leg — a downgrade. `tinc join` accepts only the
+    // hybrid mode from an invitation.
     v("SPTPSKex", S.union(H)),
     // Shards: data-plane worker threads (Linux multi-queue TUN).
     v("Shards", S),

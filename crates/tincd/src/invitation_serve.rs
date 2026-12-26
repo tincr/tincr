@@ -19,6 +19,7 @@ use tinc_conf::invitations::{self, Claim, State};
 
 use tinc_conf::read_pem;
 use tinc_crypto::b64;
+use tinc_crypto::hybrid::SptpsKex;
 use tinc_crypto::invite::{COOKIE_LEN, Headers, cookie_filename, strip_headers};
 
 use std::io;
@@ -196,12 +197,16 @@ pub(crate) fn serve_cookie(
 
 /// The type-1 record. Both sides of the base64 are fixed, so nothing a
 /// joiner sends can add lines to its host file.
-pub(crate) fn parse_pubkey(record: &[u8]) -> Result<[u8; PUBLIC_LEN], ServeError> {
-    str::from_utf8(record)
-        .ok()
-        .and_then(b64::decode)
+pub(crate) fn parse_pubkey(record: &[u8]) -> Result<([u8; PUBLIC_LEN], SptpsKex), ServeError> {
+    let record = str::from_utf8(record).map_err(|_| ServeError::BadPubkey)?;
+    let (key, kex) = match record.split_once(' ') {
+        Some((key, kex)) => (key, kex.parse().map_err(|()| ServeError::BadPubkey)?),
+        None => (record, SptpsKex::X25519),
+    };
+    let key = b64::decode(key)
         .and_then(|key| key.try_into().ok())
-        .ok_or(ServeError::BadPubkey)
+        .ok_or(ServeError::BadPubkey)?;
+    Ok((key, kex))
 }
 
 /// Whether the device behind `claim` may become `name` with the node key
@@ -258,6 +263,7 @@ pub(crate) fn write_key(
     hosts: &HostDirs,
     name: &str,
     key: &[u8; PUBLIC_LEN],
+    kex: SptpsKex,
 ) -> Result<PathBuf, ServeError> {
     if let Some(o) = hosts.overlay() {
         fs::create_dir_all(o).map_err(io_err(o))?;
@@ -268,13 +274,15 @@ pub(crate) fn write_key(
         String::new()
     };
     let host_path = hosts.write_path(name);
-    write_host_file(&host_path, &replace_key(&old, &b64::encode(key)))?;
+    write_host_file(&host_path, &replace_key(&old, &b64::encode(key), kex))?;
     Ok(host_path)
 }
 
 /// `old` with every Ed25519 public key form removed and the new key
-/// appended.
-fn replace_key(old: &str, pubkey_b64: &str) -> String {
+/// appended. A classic `kex` keeps the mode of `old`, which may be
+/// deployed by other means.
+fn replace_key(old: &str, pubkey_b64: &str, kex: SptpsKex) -> String {
+    let hybrid = kex != SptpsKex::X25519;
     let mut out = String::with_capacity(old.len() + 64);
     let mut in_pem = false;
     for line in old.lines() {
@@ -289,6 +297,7 @@ fn replace_key(old: &str, pubkey_b64: &str) -> String {
         let key = split_var(line).map_or("", |(k, _)| k);
         if key.eq_ignore_ascii_case("Ed25519PublicKey")
             || key.eq_ignore_ascii_case("Ed25519PublicKeyFile")
+            || (hybrid && key.eq_ignore_ascii_case("SPTPSKex"))
         {
             continue;
         }
@@ -298,6 +307,11 @@ fn replace_key(old: &str, pubkey_b64: &str) -> String {
     out.push_str("Ed25519PublicKey = ");
     out.push_str(pubkey_b64);
     out.push('\n');
+    if hybrid {
+        out.push_str("SPTPSKex = ");
+        out.push_str(kex.as_str());
+        out.push('\n');
+    }
     out
 }
 
@@ -419,11 +433,16 @@ mod tests {
     #[test]
     fn pubkey_shapes() {
         let good = b64::encode(&JOINER);
-        assert_eq!(parse_pubkey(good.as_bytes()).unwrap(), JOINER);
+        let classic = parse_pubkey(good.as_bytes()).unwrap();
+        assert_eq!(classic, (JOINER, SptpsKex::X25519));
+        let hybrid = format!("{good} x25519-mlkem768");
+        let hybrid = parse_pubkey(hybrid.as_bytes()).unwrap();
+        assert_eq!(hybrid, (JOINER, SptpsKex::X25519MlKem768));
         let long = format!("{good}A");
         let pad = format!("{}=", &good[..42]);
         let newline = format!("{good}\nPort = 0");
-        for bad in [&good[..42], &long, &pad, &newline] {
+        let kex = format!("{good} x25519-mlkem768\nPort = 0");
+        for bad in [&good[..42], &long, &pad, &newline, &kex] {
             let err = parse_pubkey(bad.as_bytes()).unwrap_err();
             assert!(matches!(err, ServeError::BadPubkey), "{bad:?}: {err:?}");
         }
@@ -442,7 +461,7 @@ mod tests {
                    -----END ED25519 PUBLIC KEY-----\nPort = 655\n";
         fs::write(tmp.path().join("hosts/bob"), old).unwrap();
 
-        let path = write_key(&dirs, "bob", &JOINER).unwrap();
+        let path = write_key(&dirs, "bob", &JOINER, SptpsKex::X25519).unwrap();
         assert_eq!(path, overlay.join("bob"));
         let new = b64::encode(&JOINER);
         assert_eq!(

@@ -93,6 +93,12 @@ tinc -n myvpn info alpha
 Under systemd use the instanced unit instead of running `tincd`
 directly. See [OPERATING.md](OPERATING.md).
 
+## Post-quantum key exchange
+
+`tinc init` enables [post-quantum key exchange](SECURITY.md#post-quantum-key-exchange) for new nodes with the line `SPTPSKex = x25519-mlkem768` in their host file.
+Always copy the complete host file to other nodes, not only the public key. Otherwise the nodes cannot connect.
+Connections to tinc nodes use X25519.
+
 ## NixOS
 
 Use the flake's own `services.tincr` module. It wires up socket

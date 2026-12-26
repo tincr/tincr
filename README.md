@@ -96,10 +96,10 @@ tinc -n myvpn join <URL>
   On a Ryzen AI 7 350, we measured **3.2 Gbit/s** with a single flow and ChaCha20 (**5.7 Gbit/s** with AES).
   On Linux, it can also make use of multiple cores by spreading the traffic of multiple peers across them (`Shards`, on by default).
   With sharding, we measured 8.6 Gbit/s aggregate from 4 peers.
-- **Post-quantum key exchange** (`SPTPSKex = x25519-mlkem768`).
+- **Post-quantum key exchange.**
   Adds ML-KEM-768 on top of X25519, so recorded traffic stays
   secret even against a future quantum computer.
-  It needs to be set in the host files of both nodes, otherwise plain X25519 is used.
+  It is enabled by default for new nodes (see [docs/SECURITY.md](docs/SECURITY.md#post-quantum-key-exchange)).
 - **AES encryption as an option** (`SPTPSCipher = aes-256-gcm`).
   The default is ChaCha20-Poly1305. On CPUs with AES hardware,
   AES-256-GCM roughly doubles single-flow throughput.
@@ -131,9 +131,8 @@ long as the tinc nodes set `ExperimentalProtocol=yes`. Differences:
   `Ed25519PublicKey` are refused. The legacy RSA-based meta
   protocol is not implemented (`generate-rsa-keys` is a no-op
   stub).
-- `SPTPSCipher` and `SPTPSKex` are tincr extensions. Leave them at
-  their defaults (ChaCha20-Poly1305, X25519) on any edge that
-  involves a tinc node.
+- `SPTPSCipher` and `SPTPSKex` are tincr extensions. Connections to
+  tinc nodes use ChaCha20-Poly1305 and X25519.
 - There is no `tincctl` binary. The `tinc` CLI covers the same
   functionality.
 - `tinc init` is non-interactive and does not probe for a free port.

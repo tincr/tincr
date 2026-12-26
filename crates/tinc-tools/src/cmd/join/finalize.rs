@@ -10,6 +10,7 @@ use std::str::Lines;
 
 use tinc_conf::vars::{self, VarFlags};
 use tinc_crypto::b64;
+use tinc_crypto::hybrid::SptpsKex;
 use tinc_crypto::sign::SigningKey;
 
 use crate::cmd::init;
@@ -35,6 +36,7 @@ pub(super) struct Invited {
     tinc_conf: String,
     /// `hosts/NAME` without the public key.
     own_host: String,
+    pub(super) hybrid_kex: bool,
     /// Name and contents of the other host files.
     hosts: Vec<(String, String)>,
     raw: String,
@@ -69,6 +71,7 @@ impl Invited {
         let mut invited = Self {
             tinc_conf: format!("Name = {name}\n"),
             own_host: String::new(),
+            hybrid_kex: false,
             hosts: Vec::new(),
             raw: data.to_owned(),
             warnings: 0,
@@ -86,11 +89,14 @@ impl Invited {
         for (name, contents) in &self.hosts {
             write_file(&paths.host_file(name), contents)?;
         }
-        let own_host = format!(
+        let mut own_host = format!(
             "{}Ed25519PublicKey = {}\n",
             self.own_host,
             b64::encode(key.public_key())
         );
+        if self.hybrid_kex {
+            let _ = writeln!(own_host, "SPTPSKex = {}", SptpsKex::X25519MlKem768);
+        }
         write_file(&paths.host_file(&self.name), &own_host)?;
         // What the inviter sent, for debugging and for the Android app.
         write_file(&paths.confbase.join("invitation-data"), &self.raw)?;
@@ -148,6 +154,12 @@ impl Invited {
 
             // NetName: recognized (not "unknown variable") and dropped.
             if key.eq_ignore_ascii_case("NetName") {
+                continue;
+            }
+
+            // Only the stronger mode: an inviter must not choose a weaker one.
+            if key.eq_ignore_ascii_case("SPTPSKex") && val.parse() == Ok(SptpsKex::X25519MlKem768) {
+                self.hybrid_kex = true;
                 continue;
             }
 

@@ -24,7 +24,8 @@ An attacker can record encrypted traffic today and decrypt it once quantum compu
 With `SPTPSKex = x25519-mlkem768`, tincr combines X25519 with ML-KEM-768, which is designed to resist quantum computers.
 An attacker would have to break both to read the recorded traffic.
 
-To enable it for a node, add this line to its host file and copy the file to all other nodes:
+New nodes use it by default: `tinc init` adds the setting to the host file, and invitations pass it on if the inviting node uses it.
+Existing nodes keep their configuration. To enable it for one of them, add this line to its host file and copy the file to all other nodes:
 
 ```conf
 # hosts/NAME
