@@ -3,11 +3,11 @@
     "fenix": {
       "flake": false,
       "locked": {
-        "lastModified": 1798032394,
-        "narHash": "sha256-fFSoMIvwFTGp7RUVAxmrIOuOAwryHg8ymEL9d4mDoNQ=",
+        "lastModified": 1798119208,
+        "narHash": "sha256-tbYDC6WG2RBJEd89pppjwPufTZ91crcCw8AAJoLezY8=",
         "owner": "nix-community",
         "repo": "fenix",
-        "rev": "c531c97647a74327fd7bcfe5f22d502e65abfd4f",
+        "rev": "d7e649ff0fda0b47cc80590decdce42c69084790",
         "type": "github"
       },
       "original": {
